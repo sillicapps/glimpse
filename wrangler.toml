@@ -1,0 +1,8 @@
+name = "glimpse-accounts"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "glimpse"
+database_id = "d7ca396a-33e7-41f7-a4c0-d706e70e90ba"
