@@ -96,6 +96,10 @@ input[type=checkbox]{accent-color:var(--pink);width:16px;height:16px}
 .land .cards svg.i{width:28px;height:28px;color:var(--pink)}
 .land small{color:var(--dim)}
 .land .signin{margin-top:22px}
+.land .mine{margin-top:26px;text-align:left}
+.land .mine .row{margin-top:8px;flex-wrap:nowrap}
+.land .mine .go{flex:1;justify-content:space-between;min-width:0;overflow:hidden}
+.land .mine .row>button:last-child{flex:0}
 .form input{margin-bottom:8px;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .form .err{color:#ff9d9d;min-height:20px;margin:0}
 .form button{width:100%;margin-top:6px}
@@ -172,6 +176,7 @@ a.el.btn.bounce:hover{animation:gb .55s}
 <input type="file" id="jsonFile" accept=".json,application/json" hidden>
 <script>
 "use strict";
+{const m=location.search.match(/^\?d=([a-z0-9]{6,20})$/);if(m)history.replaceState(null,"",location.pathname.replace(/index\.html$/,"")+m[1]+"/editor")}
 // Put your Cloudflare Worker address here to turn on sign-in, e.g. "https://glimpse-accounts.yourname.workers.dev"
 let API="https://glimpse-accounts.alijahpatton9.workers.dev";
 const DW=960, MW=390;
@@ -212,6 +217,19 @@ function clean(s){
 const blank=()=>clean({page:{gradient:true},els:[]});
 let state=blank(), sel=null, view="desk", testing=false, snap=false, savedStr="", undoStack=[], redoStack=[], last="", draftLocked=false;
 let autosave=ls("get",K.auto)!=="0";
+/* ---------- designs and their links: …/glimpse/<id>/editor ---------- */
+let did=null, wanted=null;
+const WEB=/^https?:$/.test(location.protocol), ROUTE=/([a-z0-9]{6,20})\/editor\/?$/;
+const BASE=location.pathname.replace(ROUTE,"").replace(/index\.html$/,"");
+const key=(k,id=did)=>k+":"+id;
+const newId=()=>[...crypto.getRandomValues(new Uint8Array(10))].map(b=>"abcdefghijklmnopqrstuvwxyz0123456789"[b%36]).join("");
+const routeId=()=>((WEB?location.pathname:location.hash).match(ROUTE)||[])[1]||null;
+function setUrl(id,replace){
+  const url=WEB?BASE+(id?id+"/editor":""):location.pathname+(id?"#/"+id+"/editor":"");
+  if(url!==location.pathname+location.hash)try{history[replace?"replaceState":"pushState"](null,"",url)}catch(e){}
+}
+const designs=()=>parse(ls("get","glimpse_designs"),[]);
+function remember(id,title){const l=designs().filter(d=>d.id!==id);l.unshift({id,title,t:Date.now()});put("glimpse_designs",JSON.stringify(l))}
 const ser=()=>JSON.stringify(state);
 const find=id=>state.els.find(e=>e.id===id);
 const dirty=()=>ser()!==savedStr;
@@ -229,24 +247,28 @@ function storeAssets(s){let ok=true;for(const e of refs(s))if(e.asset&&assets[e.
 function loadAssets(s){for(const e of refs(s))if(e.asset&&!assets[e.asset]){const d=ls("get",K.asset+e.asset);if(assetOk(d))assets[e.asset]=d}}
 function gc(){
   const used=new Set(), add=t=>{for(const m of (t||"").matchAll(/"asset":"([a-z0-9]+)"/g))used.add(m[1])};
-  [ls("get",K.proj),ls("get",K.draft),ls("get",K.snaps),ser(),...undoStack,...redoStack].forEach(add);
+  try{Object.keys(localStorage).filter(k=>[K.proj,K.draft,K.snaps].some(p=>k.startsWith(p))).forEach(k=>add((ls("get",k)||"").replace(/\\/g,"")))}catch(e){}
+  [ser(),...undoStack,...redoStack].forEach(add);
   try{Object.keys(localStorage).forEach(k=>{if(k.startsWith(K.asset)&&!used.has(k.slice(K.asset.length)))localStorage.removeItem(k)})}catch(e){}
 }
 function saveProject(){
-  const ok=storeAssets(state)&&put(K.proj,ser());
-  if(ok){savedStr=ser();if(!draftLocked)ls("del",K.draft)}
+  if(!did)return false;
+  const ok=storeAssets(state)&&put(key(K.proj),ser());
+  if(ok)remember(did,state.page.title);
+  if(ok){savedStr=ser();if(!draftLocked)ls("del",key(K.draft))}
   return ok;
 }
-function writeDraft(){if(draftLocked)return;if(dirty()){storeAssets(state);put(K.draft,ser())}else ls("del",K.draft)}
-const snaps=()=>parse(ls("get",K.snaps),[]);
+function writeDraft(){if(draftLocked||!did)return;if(dirty()){storeAssets(state);put(key(K.draft),ser());if(!designs().some(d=>d.id===did))remember(did,state.page.title)}else ls("del",key(K.draft))}
+const snaps=()=>parse(ls("get",key(K.snaps)),[]);
 function snapshot(label,manual){
+  if(!did)return;
   const data=ser(), list=snaps();
   if(!state.els.length&&!manual)return;
   if(list[0]&&list[0].data===data&&!manual)return;
   storeAssets(state);
   list.unshift({id:uid(),t:Date.now(),label,manual:!!manual,data});
   while(list.length>30){let i=list.map(s=>s.manual).lastIndexOf(false);list.splice(i<0?list.length-1:i,1)}
-  while(!ls("set",K.snaps,JSON.stringify(list))){if(list.length<2){toast("Couldn't save a version: storage is full.");break}list.pop()}
+  while(!ls("set",key(K.snaps),JSON.stringify(list))){if(list.length<2){toast("Couldn't save a version: storage is full.");break}list.pop()}
 }
 let tDraft,tAuto;
 function changed(){
@@ -675,27 +697,55 @@ function template(){
 
 /* ---------- landing screen ---------- */
 function closeLanding(){$("#landing").hidden=true;$("#app").inert=false;renderCanvas()}
-function startBlank(){
-  const go=()=>{snapshot("Before starting blank");state=blank();sel=null;commit();closeLanding();render()};
-  state.els.length?modal("Start a blank page?","Your current page is kept in History.",[["Cancel"],["Start blank",go,"primary"]]):closeLanding();
+function leave(){
+  if(did&&dirty()){writeDraft();if(autosave)saveProject()}
+  clearTimeout(tDraft);clearTimeout(tAuto);draftLocked=false;$("#modal").hidden=true;$("#hist").hidden=true;closeMenu();
 }
+function openDesign(id,replace){
+  leave();did=id;wanted=null;sel=null;undoStack=[];redoStack=[];
+  const saved=ls("get",key(K.proj)), draft=ls("get",key(K.draft));
+  state=blank();if(saved)load(parse(saved,{}));
+  savedStr=last=ser();
+  if(!saved&&!draft){saveProject()}
+  setUrl(id,replace);closeLanding();render();hint();$("#scroll").scrollTop=0;
+  if(draft&&draft!==savedStr&&parse(draft,null)){
+    draftLocked=true; /* keep the draft untouched until a choice is made */
+    modal("You have unsaved work","This design was closed before your last changes were saved.",[
+      ["Discard",()=>{draftLocked=false;ls("del",key(K.draft))}],
+      ["Reopen Unsaved Draft",()=>{draftLocked=false;load(parse(draft,{}));commit();render()},"primary"]]);
+  }
+}
+function newDesign(){openDesign(newId());}
+function removeDesign(id){
+  modal("Delete this design?",session?"It's removed from this device and your cloud.":"It's removed from this device for good.",[["Cancel"],["Delete",async()=>{
+    for(const k of[K.proj,K.draft,K.snaps])ls("del",key(k,id));
+    put("glimpse_designs",JSON.stringify(designs().filter(d=>d.id!==id)));
+    if(id===did){did=null;state=blank();savedStr=last=ser()}
+    openLanding();
+    if(session&&API)await cloudRemove(id);
+  },"primary"]]);
+}
+function goHome(replace){leave();did=null;sel=null;state=blank();savedStr=last=ser();undoStack=[];redoStack=[];setUrl(null,replace);render();openLanding()}
 function openLanding(){
-  const has=state.els.length>0;
+  const list=designs();
   const card=(ic,title,sub,fn,cls)=>h("button",{class:cls||"",onclick:fn},icon(ic),h("strong",{text:title}),h("small",{text:sub}));
   $("#landing").replaceChildren(h("div",{class:"land"},
     h("img",{alt:"glimpse",src:$("header img").src}),
     h("h1",{text:"Your own little corner of the internet"}),
     h("p",{text:"Make a bio or artist page by dragging things around. No code needed."}),
     h("div",{class:"cards"},
-      has&&card("play","Keep editing",state.page.title,closeLanding,"primary"),
-      card("card","Bio Template","A ready-made page to change",template,has?"":"primary"),
-      card("text","Blank page","Start from nothing",startBlank),
+      card("card","Bio Template","A ready-made page to change",()=>{newDesign();template()},"primary"),
+      card("text","Blank page","Start from nothing",newDesign),
       card("open","Open a file","Load a glimpse backup",()=>$("#openBtn").click())),
+    list.length?h("div",{class:"mine"},h("h2",{text:"Your designs"}),...list.map(d=>h("div",{class:"row"},
+      h("button",{class:"go",onclick:()=>openDesign(d.id)},h("strong",{text:d.title||"Untitled"}),h("small",{text:new Date(d.t).toLocaleDateString()})),
+      h("button",{class:"danger",text:"Delete",onclick:()=>removeDesign(d.id)})))):null,
     h("button",{class:"signin",onclick:openAccount},icon("user"),session?"Signed in as "+session.name:"Sign in or sign up")));
   $("#landing").hidden=false;$("#app").inert=true;
 }
-$("header img").onclick=openLanding;
-$("header img").title="Back to the start screen";
+$("header img").onclick=()=>goHome();
+$("header img").title="Back to your designs";
+addEventListener("popstate",()=>{const id=routeId();if(id===did)return;id&&designs().some(d=>d.id===id)?openDesign(id,true):goHome(true)});
 
 /* ---------- history ---------- */
 function staticStage(s,width){
@@ -758,28 +808,52 @@ function setSession(s){
   $("#acctBtn").lastChild.textContent=s?s.name:"Sign in";
   if(!$("#landing").hidden)openLanding();
 }
+async function readCloud(){
+  const r=await api("GET","/api/project");
+  let box={designs:{}};
+  if(r.data){const d=JSON.parse(new TextDecoder().decode(await unseal(unb64(session.key),r.data)));
+    box=d.designs?d:{designs:{[newId()]:{rev:1,t:Date.now(),data:d}}}}
+  return{box,version:r.version};
+}
+const writeCloud=async(box,version)=>api("PUT","/api/project",{data:await seal(unb64(session.key),enc.encode(JSON.stringify(box))),version});
+const revs=()=>(session&&session.revs)||{};
 let saving=false;
 async function cloudSave(force){
-  if(!session||saving)return;saving=true;
+  if(!session||saving||!did)return;saving=true;
+  const id=did;
   try{
-    const used=usedAssets();
-    const data=await seal(unb64(session.key),enc.encode(JSON.stringify({...state,assets:used})));
-    let version=session.version;
-    if(force)version=(await api("GET","/api/project")).version;
-    const r=await api("PUT","/api/project",{data,version});
-    setSession({...session,version:r.version});toast("Saved to the cloud");
-  }catch(e){toast(e.status===409?"Saved on this device only: the cloud has a newer copy. Open your account to load or replace it.":e.message,6000)}
+    const data={...JSON.parse(ser()),assets:usedAssets()}, title=state.page.title;
+    const{box,version}=await readCloud(), old=box.designs[id];
+    if(old&&!force&&old.rev!==revs()[id])return toast("Saved on this device only: the cloud has a newer copy of this design. Open your account to load or replace it.",6000);
+    const rev=(old?old.rev:0)+1;
+    box.designs[id]={rev,t:Date.now(),title,data};
+    await writeCloud(box,version);
+    setSession({...session,revs:{...revs(),[id]:rev}});toast("Saved to the cloud");
+  }catch(e){toast(e.status===409?"The cloud changed while saving. Try again.":e.message,6000)}
   finally{saving=false}
+}
+async function cloudRemove(id){
+  try{const{box,version}=await readCloud();if(box.designs[id]){delete box.designs[id];await writeCloud(box,version)}}
+  catch(e){toast("Deleted here, but not from the cloud: "+e.message,6000)}
 }
 async function cloudLoad(){
   try{
-    const r=await api("GET","/api/project");
-    if(!r.data)return toast("Nothing saved in the cloud yet.");
-    const d=JSON.parse(new TextDecoder().decode(await unseal(unb64(session.key),r.data)));
-    snapshot("Before loading from cloud");
-    takeAssets(d);
-    state=clean(d);sel=null;commit("Loaded from cloud");setSession({...session,version:r.version});
-    $("#acct").hidden=true;closeLanding();render();toast("Loaded your cloud page");
+    const{box}=await readCloud(), ids=Object.keys(box.designs).filter(i=>/^[a-z0-9]{6,20}$/.test(i));
+    if(!ids.length)return toast("Nothing saved in the cloud yet.");
+    const target=wanted, open=did;leave();
+    const seen={...revs()};
+    for(const id of ids){
+      const c=box.designs[id], d=c.data||{}, mine=ls("get",key(K.proj,id));
+      takeAssets(d);const s=clean(d), str_=JSON.stringify(s);
+      did=id;
+      if(mine&&mine!==str_){state=clean(parse(mine,{}));loadAssets(state);snapshot("Before loading from cloud",true)}
+      state=s;storeAssets(s);put(key(K.proj),str_);ls("del",key(K.draft));remember(id,s.page.title);seen[id]=c.rev;
+    }
+    did=null;state=blank();savedStr=last=ser();
+    setSession({...session,revs:seen});$("#acct").hidden=true;
+    const next=[target,open].find(i=>ids.includes(i));
+    next?openDesign(next,true):goHome(true);
+    toast("Loaded your cloud designs");
   }catch(e){toast(e.message,5000)}
 }
 function form(title,note,fields,submit,links){
@@ -800,7 +874,8 @@ function signIn(){
   form("Sign in","No email needed.",[["Username","text","username"],["Password","password","current-password"]],async(n,p)=>{
     const name=cleanName(n), k=await passKeys(name,p);
     const r=await api("POST","/api/login",{user:await userId(name),auth:k.auth});
-    setSession({name,token:r.token,key:b64(await unseal(k.wrap,r.wrapped)),version:0});
+    setSession({name,token:r.token,key:b64(await unseal(k.wrap,r.wrapped))});
+    if(wanted)return cloudLoad();
     openAccount();
   },[["Create an account",signUp],["Forgot password",recover],closeAcct]);
 }
@@ -810,7 +885,7 @@ function signUp(){
     const key=crypto.getRandomValues(new Uint8Array(32)), code=hx(crypto.getRandomValues(new Uint8Array(16))).match(/.{8}/g).join("-");
     const k=await passKeys(name,p), rec=await recKeys(code);
     const r=await api("POST","/api/signup",{user:await userId(name),auth:k.auth,wrapped:await seal(k.wrap,key),recAuth:rec.auth,recWrapped:await seal(rec.wrap,key)});
-    setSession({name,token:r.token,key:b64(key),version:0});
+    setSession({name,token:r.token,key:b64(key)});
     showCode(code);
   },[["I already have an account",signIn],closeAcct]);
 }
@@ -827,7 +902,7 @@ function recover(){
     const r1=await api("POST","/api/recover",{user,recAuth:rec.auth});
     const key=await unseal(rec.wrap,r1.recWrapped), k=await passKeys(name,p);
     const r=await api("POST","/api/recover",{user,recAuth:rec.auth,auth:k.auth,wrapped:await seal(k.wrap,key)});
-    setSession({name,token:r.token,key:b64(key),version:0});
+    setSession({name,token:r.token,key:b64(key)});
     openAccount();
   },[["Back",signIn],closeAcct]);
 }
@@ -838,11 +913,11 @@ function openAccount(){
   }
   if(!session)return signIn();
   const btn=(text,fn,cls)=>h("button",{class:cls||"",text,onclick:fn});
-  box.replaceChildren(h("h2",{text:"Hi, "+session.name}),h("p",{text:"Save Project also saves to the cloud while you're signed in."}),
-    btn("Load my cloud page",cloudLoad,"primary"),btn("Replace cloud with this page",()=>cloudSave(true)),
+  box.replaceChildren(...[h("h2",{text:"Hi, "+session.name}),h("p",{text:"Save Project also saves to the cloud while you're signed in."}),
+    btn("Load my cloud designs",cloudLoad,"primary"),did&&btn("Replace cloud copy with this design",()=>cloudSave(true)),
     btn("Sign out",async()=>{try{await api("POST","/api/logout")}catch(e){}setSession(null);$("#acct").hidden=true;toast("Signed out. The page on this device stays here.")}),
     btn("Delete my account",()=>modal("Delete your account?","This removes your cloud page for good. The page on this device stays.",[["Cancel"],["Delete",async()=>{try{await api("DELETE","/api/account");setSession(null);$("#acct").hidden=true;toast("Account deleted")}catch(e){toast(e.message)}},"primary"]]),"danger"),
-    btn("Close",closeAcct[1]));
+    btn("Close",closeAcct[1])].filter(Boolean));
 }
 $("#acctBtn").onclick=openAccount;
 
@@ -904,7 +979,7 @@ $("#export").onclick=async()=>{
 /* ---------- top bar ---------- */
 let tToast;
 function toast(t,ms=2800){const n=$("#toast");n.textContent=t;n.hidden=false;clearTimeout(tToast);tToast=setTimeout(()=>n.hidden=true,ms)}
-function save(){const ok=saveProject();snapshot("Saved",true);if(ok)toast("Project saved");if(session&&API)cloudSave()}
+function save(){if(!did)return;const ok=saveProject();snapshot("Saved",true);if(ok)toast("Project saved");if(session&&API)cloudSave()}
 $("#save").onclick=save;
 $("#jsonBtn").onclick=()=>{const used=usedAssets();download("glimpse-project.json",JSON.stringify({glimpse:1,...state,assets:used}),"application/json")};
 $("#openBtn").onclick=()=>{$("#jsonFile").value="";$("#jsonFile").click()};
@@ -912,6 +987,7 @@ $("#jsonFile").onchange=async ev=>{
   const f=ev.target.files[0];if(!f)return;
   const d=parse(await f.text(),null);
   if(!d||!d.glimpse||!Array.isArray(d.els))return toast("That isn't a glimpse project file.");
+  if(!$("#landing").hidden)newDesign();
   snapshot("Before opening a file");
   takeAssets(d);
   state=clean(d);sel=null;commit("Opened file");render();closeLanding();
@@ -962,16 +1038,21 @@ new ResizeObserver(()=>renderCanvas()).observe($("#scroll"));
 
 /* ---------- boot ---------- */
 (function boot(){
-  const saved=ls("get",K.proj);
-  if(saved)load(parse(saved,{}));
+  /* one-time move of the old single project into its own design */
+  const old=ls("get",K.proj), oldDraft=ls("get",K.draft);
+  if(old||oldDraft){
+    const id=newId();
+    let ok=true;
+    for(const[k,v]of[[K.proj,old],[K.draft,oldDraft],[K.snaps,ls("get",K.snaps)]])if(v)ok=put(key(k,id),v)&&ok;
+    if(ok){for(const k of[K.proj,K.draft,K.snaps])ls("del",k);remember(id,clean(parse(old||oldDraft,{})).page.title)}
+  }
   savedStr=last=ser();
-  const draft=ls("get",K.draft);
-  setAuto(autosave);gc();render();hint();setSession(session);openLanding();
-  if(draft&&draft!==savedStr&&parse(draft,null)){
-    draftLocked=true; /* keep the draft untouched until a choice is made */
-    modal("You have unsaved work","glimpse closed before your last changes were saved.",[
-      ["Discard",()=>{draftLocked=false;ls("del",K.draft);openLanding()}],
-      ["Reopen Unsaved Draft",()=>{draftLocked=false;load(parse(draft,{}));commit();render();closeLanding()},"primary"]]);
+  setAuto(autosave);gc();render();hint();setSession(session);
+  const id=routeId();
+  if(id&&designs().some(d=>d.id===id))openDesign(id,true);
+  else{
+    openLanding();
+    if(id){wanted=id;if(session&&API)cloudLoad().then(()=>{if(wanted)toast("That design isn't in your account.",5000)});else toast("That design isn't on this device. Sign in to load it.",7000)}
   }
   if(document.fonts)document.fonts.ready.then(()=>renderCanvas());
 })();
