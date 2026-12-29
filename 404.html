@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>glimpse</title>
+<body style="background:#110B10;color:#F8EAF1;font-family:sans-serif">
+<script>
+// GitHub Pages has no real folder for /<design id>/editor, so send it to the app.
+var m = location.pathname.match(/^(.*\/)([a-z0-9]{6,20})\/editor\/?$/);
+if (m) location.replace(m[1] + "?d=" + m[2]);
+else document.body.textContent = "Page not found.";
+</script>
