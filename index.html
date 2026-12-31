@@ -174,7 +174,7 @@ a.el.btn.bounce:hover{animation:gb .55s}
   <button id="redo" title="Redo (Ctrl+Y)" data-i="redo">Redo</button>
   <span class="grow"></span>
   <div class="seg"><button id="vDesk" data-i="desk" class="on">Desktop</button><button id="vMob" data-i="phone">Mobile</button></div>
-  <button id="grinateBtn" title="Make graphics, posters and logos">grinate</button>
+  <button id="grinateBtn" title="Make graphics, posters and logos">Designer</button>
   <span class="grow"></span>
   <label class="check" style="margin:0"><input type="checkbox" id="auto">Auto-save</label>
   <button id="lightBtn" title="Light or dark editor">Light / Dark</button>
@@ -230,7 +230,7 @@ if(m||p)history.replaceState(null,"",location.pathname.replace(/index\.html$/,""
 // Put your Cloudflare Worker address here to turn on sign-in, e.g. "https://glimpse-accounts.yourname.workers.dev"
 let API="https://glimpse-accounts.alijahpatton9.workers.dev";
 const DW=960, MW=390;
-const pw=(s=state)=>s.page.size?s.page.size.w:DW;
+const pw=(s=state)=>s.page.size?s.page.size.w:s.page.width||DW;
 const K={proj:"glimpse_project",draft:"unsaved_draft",snaps:"glimpse_snapshots",auto:"glimpse_autosave",asset:"glimpse_asset_"};
 const FONTS={Garet:"Garet,Outfit,sans-serif",Outfit:"Outfit,sans-serif",Inter:"Inter,sans-serif","Space Grotesk":"'Space Grotesk',sans-serif"};
 const SWATCHES=[["Bubblegum Pink","#FF74B1"],["Deep Plum","#420A26"],["Bright Yellow","#FFE14D"],["Pure White","#FFFFFF"],["Dark Card","#21151E"]];
@@ -268,7 +268,7 @@ function cleanEl(e){
 }
 function clean(s){
   const p=(s&&s.page)||{};
-  return{flows:Array.isArray(s&&s.flows)?s.flows.slice(0,60).map(cleanFlow):[],page:{title:str(p.title,"My page",150),bg:col(p.bg,"#1A0D16"),bg2:col(p.bg2,"#420A26"),gradient:!!p.gradient,asset:str(p.asset,"",40),bgBlur:num(p.bgBlur,0,0,30),dim:num(p.dim,0,0,.85),pattern:["dots","grid","stripes"].includes(p.pattern)?p.pattern:"none",...(p.size?{size:{w:num(p.size.w,1080,64,4000),h:num(p.size.h,1080,64,4000)}}:{})},els:Array.isArray(s&&s.els)?s.els.slice(0,300).map(cleanEl):[]};
+  return{flows:Array.isArray(s&&s.flows)?s.flows.slice(0,60).map(cleanFlow):[],page:{title:str(p.title,"My page",150),bg:col(p.bg,"#1A0D16"),bg2:col(p.bg2,"#420A26"),gradient:!!p.gradient,width:num(p.width,DW,360,1920),height:p.height?num(p.height,720,300,8000):0,stretch:!!p.stretch,asset:str(p.asset,"",40),bgBlur:num(p.bgBlur,0,0,30),dim:num(p.dim,0,0,.85),pattern:["dots","grid","stripes"].includes(p.pattern)?p.pattern:"none",...(p.size?{size:{w:num(p.size.w,1080,64,4000),h:num(p.size.h,1080,64,4000)}}:{})},els:Array.isArray(s&&s.els)?s.els.slice(0,300).map(cleanEl):[]};
 }
 const blank=()=>clean({page:{gradient:true},els:[]});
 let state=blank(), sel=null, view="desk", testing=false, snap=false, savedStr="", undoStack=[], redoStack=[], last="", draftLocked=false;
@@ -503,7 +503,7 @@ function boxes(mobile){
   }
   return out;
 }
-const pageH=(b,mobile,s=state)=>s.page.size?s.page.size.h:Math.max(mobile?760:720,...Object.values(b).map(r=>r.y+r.h+(mobile?32:64)));
+const pageH=(b,mobile,s=state)=>s.page.size?s.page.size.h:!mobile&&s.page.height?s.page.height:Math.max(mobile?760:720,...Object.values(b).map(r=>r.y+r.h+(mobile?32:64)));
 
 /* ---------- canvas ---------- */
 const stage=$("#stage"), nodes=new Map(), selBox=h("div",{id:"sel"});
@@ -645,6 +645,34 @@ function colors(obj,key,allowNone){
   const set=v=>{update(obj,key,v);commit();renderPanel()};
   return h("div",{class:"row"},pick,...SWATCHES.map(([n,c])=>h("button",{class:"sw",title:n,"aria-label":n,style:`background:${c}`,onclick:()=>set(c)})),allowNone&&h("button",{style:"flex:0;padding:2px 8px;font-size:12px",text:"None",onclick:()=>set("none")}));
 }
+/* page shape: widening or narrowing keeps everything centered */
+function setWidth(v){
+  const p=state.page, old=pw(), w=Math.round(num(v,old,p.size?64:360,p.size?4000:1920)), shift=Math.round((w-old)/2);
+  if(p.size)p.size.w=w;else p.width=w;
+  for(const e of state.els){e.x+=shift;if(e.alt){e.w=Math.min(e.w,2000)}}
+  commit();render();
+}
+/* [name, page width, page height, graphic width, graphic height] */
+const RATIOS=[["9:16",540,960,1080,1920],["16:9",1280,720,1920,1080],["1:1",960,960,1080,1080],["4:5",800,1000,1080,1350],["3:4",720,960,1080,1440],["4:3",960,720,1440,1080],["2:3",640,960,1080,1620],["3:2",1200,800,1620,1080]];
+function setRatio(r){
+  const p=state.page;
+  if(p.size){setWidth(r[3]);p.size.h=r[4]}else{setWidth(r[1]);p.height=r[2]}
+  commit();render();
+}
+function ratioButtons(p){
+  return field("Shape (ratio)",h("div",{class:"row"},...RATIOS.map(r=>h("button",{text:r[0],style:"flex:1 0 22%",class:(p.size?p.size.w===r[3]&&p.size.h===r[4]:p.width===r[1]&&p.height===r[2])?"on":"",onclick:()=>setRatio(r)}))));
+}
+function sizeSettings(p){
+  const number=(value,label,fn)=>{const i=h("input",{type:"number","aria-label":label,style:"width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px"});i.value=value;i.onchange=()=>fn(i.value);return i};
+  const btn=(text,on,fn)=>h("button",{class:on?"on":"",text,onclick:fn});
+  if(p.size)return[ratioButtons(p),field("Width",number(p.size.w,"Width",setWidth)),field("Height",number(p.size.h,"Height",v=>{p.size.h=Math.round(num(v,p.size.h,64,4000));commit();render()}))];
+  const setH=v=>{p.height=v;commit();render()};
+  return[ratioButtons(p),field("Page width",h("div",{class:"row"},...[["Thin",600],["Normal",960],["Wide",1280],["Extra wide",1600]].map(([t,w])=>btn(t,p.width===w,()=>setWidth(w)))),h("div",{style:"margin-top:6px"},number(p.width,"Page width in pixels",setWidth))),
+    h("div",{style:"margin-top:10px"},check(p,"stretch","Stretch to fill the screen")),h("p",{class:"hint",text:"Stretch shows up in your exported page."}),
+    field("Page height",h("div",{class:"row"},btn("Auto",!p.height,()=>setH(0)),btn("Shorter",false,()=>setH(Math.max(300,(p.height||pageH(boxes(false),false))-120))),btn("Taller",false,()=>setH(Math.min(8000,(p.height||pageH(boxes(false),false))+120)))),
+      p.height?h("div",{style:"margin-top:6px"},number(p.height,"Page height in pixels",v=>setH(Math.round(num(v,p.height,300,8000))))):null),
+    p.height?h("p",{class:"hint",text:"Anything below this height is cut off."}):null].filter(Boolean);
+}
 function renderPanel(){
   const R=$("#right"), e=find(sel), add=(...n)=>R.append(...n.flat().filter(Boolean));
   const top=R.scrollTop, open=[...R.querySelectorAll("details[open]>summary")].map(x=>x.textContent);R.replaceChildren();
@@ -659,7 +687,7 @@ function renderPanel(){
   }
   if(!e){
     const p=state.page;
-    add(h("h2",{text:"Page Settings"}),field("Page title",input(p,"title")),field("Background color",colors(p,"bg")),h("div",{style:"margin-top:12px"},check(p,"gradient","Fade into a second color")),p.gradient&&field("Second color",colors(p,"bg2")),
+    add(h("h2",{text:"Page Settings"}),field("Page title",input(p,"title")),...sizeSettings(p),field("Background color",colors(p,"bg")),h("div",{style:"margin-top:12px"},check(p,"gradient","Fade into a second color")),p.gradient&&field("Second color",colors(p,"bg2")),
       field("Background picture",h("div",{class:"row"},h("button",{text:assets[p.asset]?"Change":"Choose picture",onclick:()=>pickImage("page")}),assets[p.asset]&&h("button",{text:"Remove",onclick:()=>{p.asset="";commit();render()}}))),
       assets[p.asset]&&field("Picture blur",range(p,"bgBlur",0,30)),field("Darken background",range(p,"dim",0,.85,.05)),field("Pattern",choice(p,"pattern",[["none","None"],["dots","Dots"],["grid","Grid"],["stripes","Stripes"]])),
       !p.size&&field("Quick start",h("button",{class:"primary",style:"width:100%",text:"Use Bio Template",onclick:template})),
@@ -1038,12 +1066,12 @@ ${gf}<style>
 ${used.has("Garet")?$("#garet").textContent.trim():""}
 *{box-sizing:border-box;margin:0;padding:0}
 body{min-height:100vh;background:${pageBg(p)};font-family:Garet,Outfit,sans-serif;overflow-x:hidden}
-.page{position:relative;width:${DW}px;height:${H}px;margin:0 auto}
+.page{position:relative;width:${pw()}px;height:${H}px;margin:0 auto${p.height?";overflow:hidden":""}}
 .w{position:absolute}
 ${$("#elcss").textContent.trim()}
 ${css}${fx.css}@media(prefers-reduced-motion:reduce){.w{animation:none!important}.w,.w>.el{transition:none!important}}
 @media(max-width:700px){
-.page{width:${MW}px;height:${Hm}px}
+.page{width:${MW}px;height:${Hm}px;overflow:visible}
 ${mcss}${fx.mcss}}
 </style>
 </head>
@@ -1051,7 +1079,7 @@ ${mcss}${fx.mcss}}
 ${bgHtml}<main class="page">
 ${body}</main>
 <script>
-(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;p.style.zoom=Math.min(1,w/(matchMedia("(max-width:700px)").matches?${MW}:${DW}))}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
+(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;var m=matchMedia("(max-width:700px)").matches,z=w/(m?${MW}:${pw()});p.style.zoom=${p.stretch?"z":"Math.min(1,z)"}}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
 <\/script>
 </body>
 </html>
@@ -1509,13 +1537,13 @@ function openFlows(){endState();if(testing)setTesting(false);$("#flows").hidden=
 function closeFlows(){if($("#flows").hidden)return;$("#flows").hidden=true;$("#scroll").hidden=false;$("#flowBtn").classList.remove("on");$("#mEdit").classList.toggle("on",!testing);renderCanvas()}
 $("#flowBtn").onclick=()=>$("#flows").hidden?openFlows():closeFlows();
 $("#stateDone").onclick=()=>{endState();openFlows()};
-/* ---------- grinate: fixed-size graphics on the same canvas, saved as PNG ---------- */
-const SIZES=[["Square post",1080,1080],["Story",1080,1920],["Poster",1200,1600],["Video thumbnail",1280,720],["Logo",800,800],["Banner",1500,500]];
+/* ---------- Designer: fixed-size graphics on the same canvas, saved as PNG ---------- */
+const SIZES=[["Square post · 1:1",1080,1080],["Story · 9:16",1080,1920],["Widescreen · 16:9",1920,1080],["Portrait post · 4:5",1080,1350],["Poster",1200,1600],["Video thumbnail",1280,720],["Logo",800,800],["Banner",1500,500]];
 function openGrinate(){
   const box=h("div",{class:"tiles",style:"grid-template-columns:1fr 1fr"},...SIZES.map(([n,w,ht])=>h("button",{class:"tile",onclick:()=>{
     $("#modal").hidden=true;newDesign();state.page.size={w,h:ht};state.page.title=n;commit();saveProject();render();hint();grinateUI();
   }},h("h3",{text:n}),h("p",{text:w+" × "+ht}))));
-  modal("grinate","Pick a size. It opens as a new design, and your current one stays saved.",[["Cancel"]],box);
+  modal("Designer","Pick a size. It opens as a new design, and your current one stays saved.",[["Cancel"]],box);
 }
 function grinateUI(){
   const g=!!state.page.size;document.body.classList.toggle("grinate",g);
@@ -1562,7 +1590,7 @@ async function renderPng(){
 }
 async function downloadPng(){
   const cv=await renderPng();
-  cv.toBlob(blob=>{if(!blob)return toast("Couldn't make the PNG.");const a=h("a",{href:URL.createObjectURL(blob),download:"grinate.png"});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast("Downloaded grinate.png")},"image/png");
+  cv.toBlob(blob=>{if(!blob)return toast("Couldn't make the PNG.");const a=h("a",{href:URL.createObjectURL(blob),download:"glimpse-design.png"});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast("Downloaded glimpse-design.png")},"image/png");
 }
 $("#grinateBtn").onclick=openGrinate;
 /* ---------- boot ---------- */
