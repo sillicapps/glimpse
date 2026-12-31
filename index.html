@@ -261,7 +261,7 @@ function cleanEl(e){
   if(t==="text"||t==="link"){o.spacing=num(e.spacing,0,-5,30);o.leading=num(e.leading,1.35,.8,3);o.italic=!!e.italic;o.underline=!!e.underline;o.text=str(e.text);o.size=num(e.size,18,8,160);o.weight=[400,700,800].includes(+e.weight)?+e.weight:400;o.align=["left","center","right"].includes(e.align)?e.align:"center"}
   if(t==="link"){o.url=str(e.url,"",2000);o.newTab=e.newTab!==false;o.anim=["glow","bounce","none"].includes(e.anim)?e.anim:"glow"}
   if(t==="image"){o.asset=str(e.asset,"",40);o.fit=e.fit==="contain"?"contain":"cover";o.alt=str(e.alt,"",200)}
-  if(t==="embed")o.code=str(e.code,"",6000);
+  if(t==="embed"){o.code=str(e.code,"",100000);o.kind=["link","markdown","html"].includes(e.kind)?e.kind:"auto"}
   if(e.alt&&e.flow){o.flow=str(e.flow,"",12);o.alt=cleanAlt(e.alt,o)}
   if(e.m)o.m={x:num(e.m.x,16),y:num(e.m.y,16),w:num(e.m.w,300,24,MW*2),h:num(e.m.h,100,20,4000)};
   return o;
@@ -352,13 +352,42 @@ function safeUrl(u){
   if(/^[^\s@\/]+@[^\s@\/]+\.[^\s@\/]+$/.test(u))return"mailto:"+u;
   return"https://"+u.replace(/^\/+/,"");
 }
-function embedInfo(code){
+/* Markdown is escaped first, so only the tags made here can come out of it. */
+function markdown(src){
+  const esc=t=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const inline=t=>{const keep=[], hold=x=>"\u0000"+(keep.push(x)-1)+"\u0000";
+    t=esc(t.replace(/\u0000/g,"")).replace(/`([^`]+)`/g,(_,c)=>hold("<code>"+c+"</code>"))
+      .replace(/!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)/g,(_,a,u)=>hold(`<img alt="${a}" src="${u}">`))
+      .replace(/\[([^\]]+)\]\(([^\s)]+)\)/g,(m,a,u)=>{const url=safeUrl(u.replace(/&amp;/g,"&"));return url?hold(`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">`)+a+"</a>":a})
+      .replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>").replace(/\*([^*]+)\*/g,"<em>$1</em>").replace(/~~([^~]+)~~/g,"<del>$1</del>");
+    return t.replace(/\u0000(\d+)\u0000/g,(_,n)=>keep[n])};
+  const out=[];let list="",code=null,para=[];
+  const flush=()=>{if(para.length){out.push("<p>"+para.map(inline).join("<br>")+"</p>");para=[]}if(list){out.push("</"+list+">");list=""}};
+  for(const line of src.replace(/\r/g,"").split("\n")){
+    if(code!==null){if(/^```/.test(line)){out.push("<pre><code>"+esc(code.join("\n"))+"</code></pre>");code=null}else code.push(line);continue}
+    let m;
+    if(/^```/.test(line)){flush();code=[]}
+    else if(m=line.match(/^(#{1,6})\s+(.*)/)){flush();out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`)}
+    else if(/^(-{3,}|\*{3,})\s*$/.test(line)){flush();out.push("<hr>")}
+    else if(m=line.match(/^\s*([-*+]|\d+\.)\s+(.*)/)){const t=/\d/.test(m[1])?"ol":"ul";if(para.length||list&&list!==t)flush();if(!list){out.push("<"+t+">");list=t}out.push("<li>"+inline(m[2])+"</li>")}
+    else if(m=line.match(/^>\s?(.*)/)){flush();out.push("<blockquote>"+inline(m[1])+"</blockquote>")}
+    else if(!line.trim())flush();
+    else{if(list)flush();para.push(line)}
+  }
+  if(code!==null)out.push("<pre><code>"+esc(code.join("\n"))+"</code></pre>");flush();
+  return out.join("\n");
+}
+const wrapDoc=(body,color)=>`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>body{margin:0;padding:14px;font:16px/1.5 Outfit,system-ui,sans-serif;color:${color};overflow-wrap:break-word}a{color:#FF74B1}img,video,iframe{max-width:100%}pre{overflow:auto;background:#0005;padding:10px;border-radius:8px}blockquote{border-left:3px solid #FF74B1;margin:0;padding-left:12px}</style>${body}`;
+function embedInfo(code,kind="auto",color="#FFFFFF"){
   code=(code||"").trim();
-  if(!code)return{msg:"Paste a Spotify, YouTube, SoundCloud or Discord link (or iframe code) in the Edit panel."};
-  if(/^<|<iframe/i.test(code)){
-    const f=new DOMParser().parseFromString(code,"text/html").querySelector("iframe");
-    let src=f&&f.getAttribute("src")||"";if(src.startsWith("//"))src="https:"+src;
-    return /^https:\/\//i.test(src)?{src}:{msg:"I need an <iframe> with an https link. Script-style widgets aren't supported."};
+  if(!code)return{msg:"Paste a link, Markdown or HTML in the Edit panel."};
+  const oneLink=/^(https?:\/\/)?[^\s<>"\/]+\.[a-z]{2,}([\/?#:]\S*)?$/i.test(code)||/^\d{15,21}$/.test(code);
+  if(kind==="auto")kind=code.startsWith("<")?"html":oneLink?"link":"markdown";
+  if(kind==="markdown")return{doc:wrapDoc(markdown(code),color)};
+  if(kind==="html"){
+    const d=new DOMParser().parseFromString(code,"text/html"), f=d.body.children.length===1&&d.body.firstElementChild;
+    if(f&&f.tagName==="IFRAME"&&!d.head.children.length){let src=f.getAttribute("src")||"";if(src.startsWith("//"))src="https:"+src;if(/^https:\/\//i.test(src))return{src}}
+    return{doc:wrapDoc(code,color)};
   }
   if(/^\d{15,21}$/.test(code))return{src:"https://discord.com/widget?id="+code+"&theme=dark"};
   let u;try{u=new URL(/^https?:/i.test(code)?code:"https://"+code)}catch(e){return{msg:"That doesn't look like a link."}}
@@ -380,7 +409,8 @@ function embedInfo(code){
   }
   if(host==="w.soundcloud.com"||host==="player.vimeo.com"||(host==="discord.com"&&parts[0]==="widget"))return{src:u.href};
   if(host==="discord.gg"||host==="discord.com")return{msg:"Invite links can't be embedded. Use your Server ID (Server Settings → Widget), or add a Link Button."};
-  return{msg:"I don't know that link. Paste the site's <iframe> embed code instead."};
+  if(!u.hostname.includes("."))return{msg:"That doesn't look like a link."};
+  return{src:u.href,any:true,image:/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(u.pathname)};
 }
 function shadowCss(k){return k==="soft"?"0 10px 30px rgba(0,0,0,.4)":k==="chunky"?"6px 7px 0 #420A26":"none"}
 function buildNode(e,mode,mobile){
@@ -402,8 +432,10 @@ function buildNode(e,mode,mobile){
     s().setProperty("--glow",e.bg==="none"?e.color:e.bg);
     if(mode!=="export"&&!url)n.onclick=ev=>{ev.preventDefault();toast("This button has no link yet.")};
   }else{
-    const info=embedInfo(e.code);
-    if(info.src){n=h("div",{class:"el emb"},h("iframe",{src:info.src,loading:"lazy",title:"Embedded content",allow:"autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture",allowfullscreen:true,referrerpolicy:"strict-origin-when-cross-origin"}))}
+    const info=embedInfo(e.code,e.kind,e.color);
+    if(info.image){n=h("div",{class:"el emb"},h("img",{src:info.src,alt:"",style:"width:100%;height:100%;object-fit:contain"}))}
+    else if(info.doc){n=h("div",{class:"el emb"},h("iframe",{sandbox:"allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms",srcdoc:info.doc,title:"Embedded content"}))}
+    else if(info.src){n=h("div",{class:"el emb"},h("iframe",{sandbox:info.any?"allow-scripts allow-popups allow-forms allow-presentation"+(new URL(info.src).origin===location.origin?"":" allow-same-origin"):false,src:info.src,loading:"lazy",title:"Embedded content",allow:"autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture",allowfullscreen:true,referrerpolicy:"strict-origin-when-cross-origin"}))}
     else if(mode==="export")n=h("div",{class:"el"});
     else n=h("div",{class:"el ph",text:info.msg});
   }
@@ -645,7 +677,7 @@ function renderPanel(){
   }
   if(e.type==="image")add(field("Picture",h("button",{style:"width:100%",text:assets[e.asset]?"Replace image":"Choose image",onclick:()=>pickImage(e.id)})),field("How it fits",choice(e,"fit",[["cover","Fill box"],["contain","Show all"]])),field("Describe it (for screen readers)",input(e,"alt")),h("p",{class:"hint",text:"Corner drag keeps the shape. Hold Shift to stretch."}));
   if(e.type==="embed"){
-    add(field("Link or iframe code",input(e,"code","textarea",{placeholder:"https://open.spotify.com/track/…"})),field("Height",range(e,"h",80,720,4)),h("p",{class:"hint",text:"Some players (especially YouTube) only play once your page is online, not from a file on your computer."}));
+    add(field("Link, Markdown or HTML",input(e,"code","textarea",{placeholder:"https://…   or   # My heading   or   <h1>Hi</h1>"})),field("Read it as",choice(e,"kind",[["auto","Auto"],["link","Link"],["markdown","Markdown"],["html","HTML"]])),field("Text color",colors(e,"color")),h("p",{class:"hint",text:"Some sites don't allow being shown inside other pages and will look blank. Use a Link Button for those."}),field("Height",range(e,"h",80,720,4)),h("p",{class:"hint",text:"Some players (especially YouTube) only play once your page is online, not from a file on your computer."}));
   }
   if(e.type==="shape")add(field("Shape",select_(e,"shape",Object.entries(SHAPES).map(([k,v])=>[k,v[0]]))));
   if(e.type==="draw")add(field("Line color",colors(e,"color")),field("Line thickness",range(e,"stroke",1,30)));
@@ -1033,7 +1065,7 @@ $("#export").onclick=async()=>{
   if(state.page.size)return downloadPng();
   try{await document.fonts.ready}catch(e){}
   download("index.html",buildExport(),"text/html");
-  const nolink=state.els.filter(e=>e.type==="link"&&!safeUrl(e.url)).length, noemb=state.els.filter(e=>e.type==="embed"&&!embedInfo(e.code).src).length;
+  const nolink=state.els.filter(e=>e.type==="link"&&!safeUrl(e.url)).length, noemb=state.els.filter(e=>e.type==="embed"&&embedInfo(e.code,e.kind).msg).length;
   toast("Exported index.html"+(nolink?` — ${nolink} button(s) have no link yet`:"")+(noemb?` — ${noemb} empty embed(s)`:""),4500);
 };
 
