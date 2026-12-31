@@ -112,6 +112,23 @@ input[type=checkbox]{accent-color:var(--pink);width:16px;height:16px}
 .mine .go{flex:1;justify-content:space-between;min-width:0;overflow:hidden}
 .mine .row>button:last-child{flex:0}
 body.light{--bg:#F6F2F5;--panel:#FFFFFF;--raise:#F4ECF1;--line:#E2D3DC;--text:#2A1822;--dim:#73596A}
+#flows{flex:1;overflow:auto;padding:12px 20px 60px;text-align:center}
+#flows[hidden],#scroll[hidden],#stateBar[hidden]{display:none}
+#stateBar{display:flex;align-items:center;justify-content:center;gap:12px;background:var(--plum);color:#ffd3e6;padding:6px 14px}
+.flow{border:1px solid var(--line);border-radius:18px;padding:14px;margin:14px auto;max-width:720px;background:var(--panel)}
+.flow>input{max-width:260px;text-align:center}
+.link{display:flex;justify-content:center;align-items:flex-start;padding:10px 0 18px}
+.state span{display:block;margin-bottom:6px}
+.state.a{margin-top:70px}
+.state .card{display:block;padding:12px;border-radius:18px;background:#261A23;border:0}
+.state .card>.in{display:flex;align-items:center;gap:34px;padding:20px 24px;border-radius:14px;background:#54394f}
+.state b{color:var(--pink);font-size:44px;font-weight:800;line-height:1}
+.state span{color:var(--text)}
+.link>i{flex:1;max-width:220px;min-width:30px;margin-top:150px;height:0;border-top:3px dashed #888;position:relative}
+.link>i::after{content:"";position:absolute;right:-3px;bottom:0;height:50px;border-right:3px dashed #888}
+.opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+.opts select{width:auto}
+.opts input[type=range]{width:110px}
 .w.picked{outline:2px solid var(--pink)!important}
 details summary{cursor:pointer;color:var(--pink);font-weight:800;margin-top:16px}
 .four{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -185,9 +202,12 @@ a.el.btn.bounce:hover{animation:gb .55s}
     <div class="seg"><button id="mEdit" class="on" data-i="move">Edit</button><button id="mTest" data-i="play">Click-to-Test</button></div>
     <label class="check" style="margin:0"><input type="checkbox" id="snapChk">Snap to grid</label>
     <div class="seg"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomFit">Fit</button><button id="zoomIn" aria-label="Zoom in">+</button></div>
+    <button id="flowBtn">Animations</button>
     <button id="multiBtn">Multi-select</button>
     <span class="hint" id="modeHint" style="margin:0"></span>
   </div>
+  <div id="stateBar" hidden><span id="stateName"></span><button id="stateDone" class="primary">Done</button></div>
+  <div id="flows" hidden></div>
   <div id="scroll"><div id="holder"><div id="stage"></div></div></div>
 </main>
 <aside id="right"></aside>
@@ -238,12 +258,13 @@ function cleanEl(e){
   if(t==="link"){o.url=str(e.url,"",2000);o.newTab=e.newTab!==false;o.anim=["glow","bounce","none"].includes(e.anim)?e.anim:"glow"}
   if(t==="image"){o.asset=str(e.asset,"",40);o.fit=e.fit==="contain"?"contain":"cover";o.alt=str(e.alt,"",200)}
   if(t==="embed")o.code=str(e.code,"",6000);
+  if(e.alt&&e.flow){o.flow=str(e.flow,"",12);o.alt=cleanAlt(e.alt,o)}
   if(e.m)o.m={x:num(e.m.x,16),y:num(e.m.y,16),w:num(e.m.w,300,24,MW*2),h:num(e.m.h,100,20,4000)};
   return o;
 }
 function clean(s){
   const p=(s&&s.page)||{};
-  return{page:{title:str(p.title,"My page",150),bg:col(p.bg,"#1A0D16"),bg2:col(p.bg2,"#420A26"),gradient:!!p.gradient,asset:str(p.asset,"",40),bgBlur:num(p.bgBlur,0,0,30),dim:num(p.dim,0,0,.85),pattern:["dots","grid","stripes"].includes(p.pattern)?p.pattern:"none"},els:Array.isArray(s&&s.els)?s.els.slice(0,300).map(cleanEl):[]};
+  return{flows:Array.isArray(s&&s.flows)?s.flows.slice(0,60).map(cleanFlow):[],page:{title:str(p.title,"My page",150),bg:col(p.bg,"#1A0D16"),bg2:col(p.bg2,"#420A26"),gradient:!!p.gradient,asset:str(p.asset,"",40),bgBlur:num(p.bgBlur,0,0,30),dim:num(p.dim,0,0,.85),pattern:["dots","grid","stripes"].includes(p.pattern)?p.pattern:"none"},els:Array.isArray(s&&s.els)?s.els.slice(0,300).map(cleanEl):[]};
 }
 const blank=()=>clean({page:{gradient:true},els:[]});
 let state=blank(), sel=null, view="desk", testing=false, snap=false, savedStr="", undoStack=[], redoStack=[], last="", draftLocked=false;
@@ -262,7 +283,7 @@ function setUrl(id,replace){
 }
 const designs=()=>parse(ls("get","glimpse_designs"),[]);
 function remember(id,title){const l=designs().filter(d=>d.id!==id);l.unshift({id,title,t:Date.now()});put("glimpse_designs",JSON.stringify(l))}
-const ser=()=>JSON.stringify(state);
+const ser=()=>JSON.stringify(folded());
 const find=id=>state.els.find(e=>e.id===id);
 const dirty=()=>ser()!==savedStr;
 
@@ -314,7 +335,7 @@ function commit(major){
   if(major)snapshot(major);
   syncButtons();
 }
-function load(s){state=clean(s);loadAssets(state);if(!find(sel))sel=null}
+function load(s){state=clean(s);loadAssets(state);if(!find(sel))sel=null;unfold()}
 function step(from,to){if(!from.length)return;to.push(last);last=from.pop();load(parse(last,{}));changed();render()}
 function syncButtons(){$("#undo").disabled=!undoStack.length;$("#redo").disabled=!redoStack.length}
 
@@ -454,7 +475,7 @@ for(const c of ["nw","ne","sw","se"]){const i=h("i",{"data-c":c});i.style[c[0]==
 stage.append(selBox);
 let bgEl=h("div"),bgSig="";stage.prepend(bgEl);
 let cur={}, scale=1;
-const sig=e=>{const {x,y,w,h:_,m,motion,group,hidden,name,...r}=e;return JSON.stringify(r)+view+!!assets[e.asset]};
+const sig=e=>{const {x,y,w,h:_,m,motion,group,hidden,name,flow,alt,...r}=e;return JSON.stringify(r)+view+!!assets[e.asset]};
 function renderCanvas(){
   const mob=view==="mob", W=mob?MW:DW;
   cur=boxes(mob);
@@ -630,6 +651,7 @@ function renderPanel(){
   add(field("Corner roundness",range(e,"radius",0,100)),field("Shadow",choice(e,"shadow",[["none","None"],["soft","Soft"],["chunky","Chunky 3D"]])),field("Opacity",range(e,"opacity",.1,1,.05)),
     field("Frosted glass",range(e,"glass",0,30)),field("Blur",range(e,"blur",0,30)),field("Tilt",range(e,"rotate",-180,180)),
     field("Outline thickness",range(e,"border",0,16)),field("Outline color",colors(e,"borderColor")),h("div",{style:"margin-top:12px"},check(e,"lock","Lock in place")),
+    h("button",{style:"width:100%;margin-top:16px",text:e.alt?"Edit its second state":"Add interaction (two states)",onclick:()=>e.alt?editState(e.flow):createFlow()}),
     h("details",{},h("summary",{text:"Animation"}),...motionPanel(e).filter(Boolean)),
     h("details",{},h("summary",{text:"Position and size"}),h("div",{class:"four",style:"margin-top:8px"},...["x","y","w","h"].map(k=>{const i=h("input",{type:"number","aria-label":k,title:k.toUpperCase()});i.value=Math.round(cur[e.id][k]);i.onchange=()=>{freezeMobile();geo(e)[k]=Math.max(k==="w"||k==="h"?20:0,+i.value||0);commit();render()};return i})),field("Layer name",input(e,"name"))),
     tools(),
@@ -638,7 +660,7 @@ function renderPanel(){
 }
 
 /* ---------- actions ---------- */
-function render(){renderCanvas();renderLayers();renderPanel();syncButtons()}
+function render(){renderCanvas();renderLayers();renderPanel();syncButtons();renderFlows()}
 function make(type,extra){
   const d={text:{w:320,h:40,text:"Your text here",size:28,weight:800},card:{w:420,h:240,bg:"#21151E",radius:24,shadow:"chunky"},image:{w:220,h:220},link:{w:300,h:56,text:"My link",url:"",bg:"#FF74B1",color:"#420A26",radius:100,shadow:"chunky",size:18,weight:800},embed:{w:420,h:152,code:""},shape:{w:160,h:160,bg:"#FF74B1",radius:12,shape:"circle"},draw:{w:200,h:120,color:"#FF74B1",stroke:4,radius:0}}[type];
   return cleanEl({id:uid(),type,...d,...extra});
@@ -687,7 +709,7 @@ function elementMenu(x,y){
     ["Bring to front",()=>reorder("front")],["Bring forward",()=>reorder("up"),"]"],["Send backward",()=>reorder("down"),"["],["Send to back",()=>reorder("back")],null,
     ["Center on page",center,"",!e.lock],[e.lock?"Unlock":"Lock in place",()=>{e.lock=!e.lock;commit();render()}],
     ["Copy style",()=>{styleClip={...e};toast("Style copied")}],["Paste style",pasteStyle,"",!!styleClip],null,
-    ["Group",groupSel,"Ctrl+G",picks().length>1],["Ungroup",ungroupSel,"",!!e.group],["Save as block",saveBlock],[e.hidden?"Show":"Hide",()=>{e.hidden=!e.hidden;commit();render()}],null,["Delete",remove,"Del",!e.lock]]);
+    ["Group",groupSel,"Ctrl+G",picks().length>1],["Ungroup",ungroupSel,"",!!e.group],["Save as block",saveBlock],["Add interaction",createFlow,"",!e.alt],[e.hidden?"Show":"Hide",()=>{e.hidden=!e.hidden;commit();render()}],null,["Delete",remove,"Del",!e.lock]]);
 }
 stage.addEventListener("contextmenu",ev=>{
   if(testing)return;ev.preventDefault();drag=null;
@@ -741,6 +763,7 @@ function modal(title,text,buttons,extra){
 /* ---------- landing screen ---------- */
 function closeLanding(){$("#landing").hidden=true;$("#app").inert=false;renderCanvas()}
 function leave(){
+  endState();closeFlows();runFlows(false);
   if(did&&dirty()){writeDraft();if(autosave)saveProject()}
   clearTimeout(tDraft);clearTimeout(tAuto);draftLocked=false;$("#modal").hidden=true;$("#hist").hidden=true;closeMenu();
 }
@@ -787,6 +810,7 @@ function staticStage(s,width){
   return h("div",{style:`width:${width}px;height:${H*k}px;overflow:hidden;border-radius:12px`,inert:true},inner);
 }
 function openHistory(){
+  endState();
   const D=$("#drawer"), list=snaps(), close=()=>$("#hist").hidden=true;
   D.replaceChildren(h("div",{class:"row"},h("h2",{text:"Restore Versions",style:"flex:1;margin:0"}),h("button",{style:"flex:0",text:"Close",onclick:close})));
   if(!list.length)D.append(h("p",{class:"hint",text:"Versions appear here when you save or make big changes."}));
@@ -952,14 +976,15 @@ function buildExport(){
   const d=boxes(false), m=boxes(true), H=pageH(d,false), Hm=pageH(m,true), used=new Set(state.els.filter(e=>e.type==="text"||e.type==="link").map(e=>e.font));
   const q=r=>`left:${r.x}px;top:${r.y}px;width:${r.w}px`;
   let css="", mcss="", body="";
-  state.els.filter(e=>!e.hidden).forEach((e,i)=>{
+  const shown=state.els.filter(e=>!e.hidden), fx=exportFlows(shown,d,m);
+  shown.forEach((e,i)=>{
     const id="e"+i, ht=r=>e.type==="text"?"":`;height:${r.h}px`;
     css+=`#${id}{${q(d[e.id])}${ht(d[e.id])};z-index:${i+1}}\n`;
     mcss+=`#${id}{${q(m[e.id])}${ht(m[e.id])}}\n`;
     if((e.type==="text"||e.type==="link")&&e.size>44)mcss+=`#${id}>.el{font-size:44px!important}\n`;
     const mo=e.motion;let attr="";
     if(mo.fx!=="none"){css+=`#${id}${mo.trigger==="hover"?":hover":""}{animation:${animCss(mo)}}\n`;if(mo.trigger==="scroll"){attr=" data-scroll";css+=`#${id}[data-scroll]:not(.go){animation-play-state:paused}\n`}}
-    body+=`<div class="w" id="${id}"${attr}>${buildNode(e,"export").outerHTML}</div>\n`;
+    body+=`<div class="w" id="${id}"${attr}${fx.attrs[e.id]||""}>${buildNode(e,"export").outerHTML}</div>\n`;
   });
   const esc=t=>h("i",{text:t}).innerHTML;
   const fams=["Inter","Space Grotesk","Outfit"].filter(f=>used.has(f)||(f==="Outfit"&&used.has("Garet")));
@@ -979,17 +1004,17 @@ body{min-height:100vh;background:${pageBg(p)};font-family:Garet,Outfit,sans-seri
 .page{position:relative;width:${DW}px;height:${H}px;margin:0 auto}
 .w{position:absolute}
 ${$("#elcss").textContent.trim()}
-${css}@media(prefers-reduced-motion:reduce){.w{animation:none!important}}
+${css}${fx.css}@media(prefers-reduced-motion:reduce){.w{animation:none!important}.w,.w>.el{transition:none!important}}
 @media(max-width:700px){
 .page{width:${MW}px;height:${Hm}px}
-${mcss}}
+${mcss}${fx.mcss}}
 </style>
 </head>
 <body>
 ${bgHtml}<main class="page">
 ${body}</main>
 <script>
-(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;p.style.zoom=Math.min(1,w/(matchMedia("(max-width:700px)").matches?${MW}:${DW}))}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")})})();
+(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;p.style.zoom=Math.min(1,w/(matchMedia("(max-width:700px)").matches?${MW}:${DW}))}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
 <\/script>
 </body>
 </html>
@@ -999,6 +1024,7 @@ function download(name,text,type){
   const a=h("a",{href:URL.createObjectURL(new Blob([text],{type})),download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 $("#export").onclick=async()=>{
+  endState();
   try{await document.fonts.ready}catch(e){}
   download("index.html",buildExport(),"text/html");
   const nolink=state.els.filter(e=>e.type==="link"&&!safeUrl(e.url)).length, noemb=state.els.filter(e=>e.type==="embed"&&!embedInfo(e.code).src).length;
@@ -1010,7 +1036,7 @@ let tToast;
 function toast(t,ms=2800){const n=$("#toast");n.textContent=t;n.hidden=false;clearTimeout(tToast);tToast=setTimeout(()=>n.hidden=true,ms)}
 function save(){if(!did)return;const ok=saveProject();snapshot("Saved",true);if(ok)toast("Project saved");if(session&&API)cloudSave()}
 $("#save").onclick=save;
-$("#jsonBtn").onclick=()=>{const used=usedAssets();download("glimpse-project.json",JSON.stringify({glimpse:1,...state,assets:used}),"application/json")};
+$("#jsonBtn").onclick=()=>{endState();const used=usedAssets();download("glimpse-project.json",JSON.stringify({glimpse:1,...state,assets:used}),"application/json")};
 $("#openBtn").onclick=()=>{$("#jsonFile").value="";$("#jsonFile").click()};
 $("#jsonFile").onchange=async ev=>{
   const f=ev.target.files[0];if(!f)return;
@@ -1023,12 +1049,12 @@ $("#jsonFile").onchange=async ev=>{
 };
 $("#undo").onclick=()=>step(undoStack,redoStack);
 $("#redo").onclick=()=>step(redoStack,undoStack);
-function setView(v){view=v;$("#vDesk").classList.toggle("on",v==="desk");$("#vMob").classList.toggle("on",v==="mob");render();hint()}
+function setView(v){if(v==="mob")endState();view=v;$("#vDesk").classList.toggle("on",v==="desk");$("#vMob").classList.toggle("on",v==="mob");render();hint()}
 $("#vDesk").onclick=()=>setView("desk");
 $("#vMob").onclick=()=>setView("mob");
-function setTesting(t){testing=t;document.body.classList.toggle("testing",t);if(t&&drawing)setDrawing(false);$("#mTest").classList.toggle("on",t);$("#mEdit").classList.toggle("on",!t);renderCanvas();hint();
-  stopAnim();if(t)for(const e of state.els){const n=nodes.get(e.id);if(!n||e.motion.fx==="none")continue;if(e.motion.trigger==="hover"){n.w.onmouseenter=()=>testing&&play([e]);continue}play([e])}}
-$("#mEdit").onclick=()=>setTesting(false);
+function setTesting(t){if(t){endState();closeFlows()}else if(testing)runFlows(false);testing=t;document.body.classList.toggle("testing",t);if(t&&drawing)setDrawing(false);$("#mTest").classList.toggle("on",t);$("#mEdit").classList.toggle("on",!t);renderCanvas();hint();
+  stopAnim();if(t)for(const e of state.els){const n=nodes.get(e.id);if(!n||e.motion.fx==="none")continue;if(e.motion.trigger==="hover"){n.w.onmouseenter=()=>testing&&play([e]);continue}play([e])}if(t)runFlows(true)}
+$("#mEdit").onclick=()=>{closeFlows();setTesting(false)};
 $("#mTest").onclick=()=>setTesting(true);
 function hint(){$("#modeHint").textContent=testing?"Buttons and embeds are live.":view==="mob"?"Phone layout. Moves here don't change desktop.":"Drag to move. Right-click for more."}
 $("#snapChk").onchange=e=>{snap=e.target.checked;renderCanvas()};
@@ -1248,6 +1274,7 @@ const TEMPLATES={
   links:["Link list","One place for every link","@yourname","Find me here","New",["Latest thing","Coming soon","Say hello"],["YouTube","Instagram","Shop"],"Sunset"],
   event:["Event","Date, place and sign-up","Event name","Date • Time • Place","Schedule",["Doors open","Main event","Wrap up"],["Sign up","Get directions"],"Forest"]};
 function template(kind="bio"){
+  endState();closeFlows();
   if(!TEMPLATES[kind])kind="bio";
   const go=()=>{
     snapshot("Before template");closeLanding();
@@ -1322,6 +1349,128 @@ function openLanding(p=pageNow()){
   $("#landing").hidden=false;$("#app").inert=true;$("#landing").scrollTop=0;
   document.title=(p?PAGES[p]+" — ":"")+"glimpse";
 }
+/* ---------- interactions: two states per item, animated between (like Figma's smart animate) ---------- */
+let editFlow=null, flowBase={};
+const LOOK=["w","h","bg","color","opacity","rotate","radius"];
+const pickLook=e=>Object.fromEntries(["x","y",...LOOK].map(k=>[k,e[k]]));
+const flowOf=id=>(state.flows||[]).find(f=>f.id===id);
+const members=id=>state.els.filter(e=>e.flow===id&&e.alt);
+const stateOf=(e,on)=>on?{...e,x:e.x+e.alt.dx,y:e.y+e.alt.dy,...Object.fromEntries(LOOK.map(k=>[k,e.alt[k]]))}:e;
+function cleanFlow(f){const m=cleanMotion(f);return{id:str(f.id,"",12),name:str(f.name,"Interaction",40),trigger:["tap","hover","auto"].includes(f.trigger)?f.trigger:"tap",ease:f.ease?m.ease:"cubic",dir:f.dir?m.dir:"inout",dur:num(f.dur,.3,.05,5),delay:num(f.delay,1,0,10),bez:m.bez}}
+function cleanAlt(a,o){return{dx:num(a.dx,0,-4000,4000),dy:num(a.dy,0,-20000,20000),w:num(a.w,o.w,24,2000),h:num(a.h,o.h,20,4000),bg:col(a.bg,o.bg),color:col(a.color,o.color),opacity:num(a.opacity,o.opacity,0,1),rotate:num(a.rotate,o.rotate,-360,360),radius:num(a.radius,o.radius,0,200)}}
+/* while state 2 is being edited the live items hold state 2; this puts them back for saving */
+function folded(){
+  if(!editFlow)return state;
+  return{...state,els:state.els.map(e=>{const b=flowBase[e.id];if(e.flow!==editFlow||!b)return e;
+    return{...e,...b,alt:{dx:e.x-b.x,dy:e.y-b.y,...Object.fromEntries(LOOK.map(k=>[k,e[k]]))}}})};
+}
+function unfold(){
+  flowBase={};if(!editFlow)return;if(!flowOf(editFlow)){editFlow=null;stateBar();return}
+  for(const e of members(editFlow)){flowBase[e.id]=pickLook(e);Object.assign(e,pickLook(stateOf(e,true)))}
+}
+function stateBar(){$("#stateBar").hidden=!editFlow;if(editFlow)$("#stateName").textContent="Editing the second state of "+flowOf(editFlow).name+". Move or restyle its items."}
+function editState(id){
+  endState();closeFlows();if(testing)setTesting(false);if(view!=="desk")setView("desk");
+  editFlow=id;unfold();stateBar();sel=members(id)[0]?.id||null;multi=new Set(members(id).map(e=>e.id));render();
+}
+function endState(){
+  if(!editFlow)return;const s=folded();state.els=s.els;editFlow=null;flowBase={};stateBar();commit();render();
+}
+function createFlow(){
+  endState();const p=picks();if(!p.length)return toast("Select one or more items first.");
+  const f=cleanFlow({id:uid(),name:"Interaction "+(state.flows.length+1)});
+  state.flows.push(f);for(const e of p){e.flow=f.id;e.alt=cleanAlt({},e)}
+  dropEmpty();commit("Added "+f.name);editState(f.id);
+}
+function dropEmpty(){state.flows=state.flows.filter(f=>state.els.some(e=>e.flow===f.id))}
+function removeFlow(id){endState();snapshot("Before removing interaction");for(const e of state.els)if(e.flow===id){e.flow="";delete e.alt}dropEmpty();commit();render();renderFlows()}
+function addToggle(){
+  endState();const y=Math.round($("#scroll").scrollTop/scale)+80, f=cleanFlow({id:uid(),name:"Toggle "+(state.flows.length+1)}), g=uid();
+  const track=make("shape",{shape:"rect",x:380,y,w:160,h:80,bg:"#737373",radius:100,group:g,name:"Toggle track"});
+  const knob=make("shape",{shape:"circle",x:388,y:y+8,w:64,h:64,bg:"#C9D1D9",radius:100,group:g,name:"Toggle knob"});
+  Object.assign(track,{flow:f.id,alt:cleanAlt({bg:"#00BF63"},track)});Object.assign(knob,{flow:f.id,alt:cleanAlt({dx:80,bg:"#FFFFFF"},knob)});
+  freezeMobile();state.flows.push(f);state.els.push(track,knob);commit("Added a toggle");render();renderFlows();
+}
+/* running them */
+const flowCurve=f=>`cubic-bezier(${curve(f).join(",")})`;
+const trans=(f,props)=>props.map(p=>`${p} ${f.dur}s ${flowCurve(f)}`).join(",");
+const W_PROPS=["left","top","width","height"], EL_PROPS=["background-color","color","opacity","rotate","border-radius"];
+let flowTimers=[];
+function showState(f,on){
+  for(const e of members(f.id)){
+    const n=nodes.get(e.id);if(!n)continue;const v=stateOf(e,on), b=cur[e.id], el=n.w.firstElementChild;
+    n.w.style.transition=trans(f,W_PROPS);el.style.transition=trans(f,EL_PROPS);void n.w.offsetWidth;
+    Object.assign(n.w.style,{left:b.x+(on?e.alt.dx:0)+"px",top:b.y+(on?e.alt.dy:0)+"px",width:(on?v.w:b.w)+"px",height:(on?v.h:b.h)+"px"});
+    if(v.bg!=="none")el.style.backgroundColor=v.bg;if(e.type!=="draw")el.style.color=v.color;else el.querySelector("path").style.stroke=v.color;
+    el.style.opacity=v.opacity;el.style.rotate=v.rotate+"deg";if(!(e.type==="shape"&&e.shape!=="rect"))el.style.borderRadius=v.radius+"px";
+  }
+}
+function runFlows(on){
+  flowTimers.forEach(clearTimeout);flowTimers=[];
+  for(const f of state.flows){
+    let now=false;const flip=v=>{now=v;showState(f,v)};
+    for(const e of members(f.id)){
+      const n=nodes.get(e.id);if(!n)continue;n.w.onclick=n.w.onpointerenter=n.w.onpointerleave=null;
+      if(!on){n.w.style.transition="";n.sig="";continue}
+      if(f.trigger==="tap"){n.w.onclick=()=>flip(!now);n.w.style.cursor="pointer"}
+      if(f.trigger==="hover"){n.w.onpointerenter=()=>flip(true);n.w.onpointerleave=()=>flip(false)}
+    }
+    if(on&&f.trigger==="auto")flowTimers.push(setTimeout(()=>flip(true),f.delay*1000));
+    if(!on)for(const e of members(f.id)){const n=nodes.get(e.id);if(n)n.w.style.cursor=""}
+  }
+  if(!on)renderCanvas();
+}
+function exportFlows(shown,d,m){
+  let css="",mcss="";const attrs={};
+  shown.forEach((e,i)=>{
+    const f=e.alt&&flowOf(e.flow);if(!f)return;const id="#e"+i, v=stateOf(e,true);
+    attrs[e.id]=` data-flow="${f.id}" data-on="${f.trigger}" data-wait="${f.delay}"`;
+    const box=r=>`left:${r.x+e.alt.dx}px;top:${r.y+e.alt.dy}px;width:${v.w}px${e.type==="text"?"":`;height:${v.h}px`}`;
+    css+=`${id}{transition:${trans(f,W_PROPS)}${f.trigger==="tap"?";cursor:pointer":""}}\n${id}>.el{transition:${trans(f,EL_PROPS)}}\n${id}.on{${box(d[e.id])}}\n`;
+    css+=`${id}.on>.el{${v.bg==="none"?"":`background-color:${v.bg}!important;`}color:${v.color}!important;opacity:${v.opacity}!important;rotate:${v.rotate}deg!important${e.type==="shape"&&e.shape!=="rect"?"":`;border-radius:${v.radius}px!important`}}\n`;
+    if(e.type==="draw")css+=`${id}.on path{stroke:${v.color}}\n`;
+    mcss+=`${id}.on{${box(m[e.id])}}\n`;
+  });
+  return{css,mcss,attrs};
+}
+/* the Animations view: each interaction drawn as two linked cards */
+function stateCard(f,on){
+  const all=members(f.id).flatMap(e=>[stateOf(e,false),stateOf(e,true)]), x=Math.min(...all.map(e=>e.x)), y=Math.min(...all.map(e=>e.y));
+  const w=Math.max(...all.map(e=>e.x+e.w))-x, ht=Math.max(...all.map(e=>e.y+(e.type==="text"?textH(e,e.w):e.h)))-y, k=Math.min(1,180/w,120/ht);
+  const inner=h("div",{style:`position:relative;width:${w*k}px;height:${ht*k}px;pointer-events:none`}), art=h("div",{style:`position:absolute;width:${w}px;height:${ht}px;transform:scale(${k});transform-origin:0 0`});
+  for(const e of members(f.id)){const v=stateOf(e,on);art.append(h("div",{style:`position:absolute;left:${v.x-x}px;top:${v.y-y}px;width:${v.w}px;height:${v.h}px`},buildNode(e.type==="embed"?{...v,code:""}:v,"edit")))}
+  inner.append(art);
+  return h("div",{class:"state "+(on?"b":"a")},h("span",{text:/^Toggle/.test(f.name)?"Toggle "+(on?"on":"off"):on?"State 2":"State 1"}),
+    h("button",{class:"card",title:"Edit this state",onclick:()=>{if(on)editState(f.id);else{closeFlows();sel=members(f.id)[0].id;multi=new Set(members(f.id).map(e=>e.id));render()}}},h("div",{class:"in"},inner,h("b",{text:String(state.flows.indexOf(f)+1)}))));
+}
+function renderFlows(){
+  if($("#flows").hidden)return;
+  const set=(f,k,v)=>{f[k]=v;commit();renderFlows()};
+  const choose=(f,k,opts)=>{const s=h("select",{"data-f":k,"aria-label":k},...opts.map(([v,t])=>h("option",{value:v,text:t})));s.value=f[k];s.onchange=()=>set(f,k,s.value);return s};
+  const rows=state.flows.filter(f=>members(f.id).length).map(f=>{
+    const name=h("input",{type:"text","aria-label":"Name",maxlength:40});name.value=f.name;name.onchange=()=>set(f,"name",name.value||"Interaction");
+    const dur=h("input",{type:"range",min:.05,max:3,step:.05,"aria-label":"Length"});dur.value=f.dur;dur.onchange=()=>set(f,"dur",+dur.value);
+    const a=stateCard(f,false), b=stateCard(f,true);let on=false;
+    return h("div",{class:"flow"},name,h("div",{class:"link"},a,h("i"),b),
+      h("div",{class:"opts"},choose(f,"trigger",[["tap","On tap or click"],["hover","On hover"],["auto","After a delay"]]),
+        choose(f,"ease",["linear","sine","quad","cubic","quart","expo","back"].map(v=>[v,v[0].toUpperCase()+v.slice(1)])),
+        f.ease!=="linear"&&choose(f,"dir",[["in","Ease in"],["out","Ease out"],["inout","Ease in and out"]]),
+        h("label",{class:"check",style:"margin:0"},`${f.dur}s`,dur),
+        h("button",{text:"Preview",onclick:()=>{on=!on;const list=members(f.id);
+          [...a.querySelector(".card .in>div>div").children].forEach((box,i)=>{const e=list[i], v=stateOf(e,on), el=box.firstElementChild;
+            if(!box.dataset.x){box.dataset.x=parseFloat(box.style.left);box.dataset.y=parseFloat(box.style.top)}
+            box.style.transition=trans(f,W_PROPS);el.style.transition=trans(f,EL_PROPS);void box.offsetWidth;
+            Object.assign(box.style,{left:+box.dataset.x+(on?e.alt.dx:0)+"px",top:+box.dataset.y+(on?e.alt.dy:0)+"px",width:v.w+"px",height:v.h+"px"});
+            if(v.bg!=="none")el.style.backgroundColor=v.bg;el.style.opacity=v.opacity;el.style.rotate=v.rotate+"deg"})}}),
+        h("button",{class:"danger",text:"Remove",onclick:()=>removeFlow(f.id)})));
+  });
+  $("#flows").replaceChildren(h("h2",{text:"Animations"}),h("p",{class:"hint",text:"Each interaction moves between two states. Tap State 2 to change what it looks like. Try it in Click-to-Test."}),
+    h("div",{class:"row",style:"justify-content:center;margin:12px 0"},h("button",{class:"primary",text:"Add a toggle",style:"flex:0",onclick:addToggle}),h("button",{text:"From selected items",style:"flex:0",onclick:createFlow})),...rows);
+}
+function openFlows(){endState();if(testing)setTesting(false);$("#flows").hidden=false;$("#scroll").hidden=true;$("#flowBtn").classList.add("on");$("#mEdit").classList.remove("on");renderFlows()}
+function closeFlows(){if($("#flows").hidden)return;$("#flows").hidden=true;$("#scroll").hidden=false;$("#flowBtn").classList.remove("on");$("#mEdit").classList.toggle("on",!testing);renderCanvas()}
+$("#flowBtn").onclick=()=>$("#flows").hidden?openFlows():closeFlows();
+$("#stateDone").onclick=()=>{endState();openFlows()};
 /* ---------- boot ---------- */
 (function boot(){
   /* one-time move of the old single project into its own design */
