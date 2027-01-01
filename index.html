@@ -862,10 +862,20 @@ addEventListener("keydown",ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase(
 function pickIcon(){h("input",{type:"file",accept:"image/*",onchange:ev=>{const f=ev.target.files[0];if(!f)return;const im=new Image(),u=URL.createObjectURL(f);
   im.onload=()=>{const c=h("canvas");c.width=c.height=64;const k=Math.min(64/(im.width||64),64/(im.height||64)),w=(im.width||64)*k,ht=(im.height||64)*k;c.getContext("2d").drawImage(im,(64-w)/2,(64-ht)/2,w,ht);URL.revokeObjectURL(u);state.page.icon=c.toDataURL("image/png");commit("Changed page icon");render()};
   im.onerror=()=>toast("Couldn't read that image.");im.src=u}}).click()}
+function canvaBoxes(doc){
+  const raw=doc.querySelector("[data-canva-clipboard]")?.getAttribute("data-canva-clipboard");if(!raw)return 0;
+  try{
+    const data=JSON.parse(new TextDecoder("utf-16le").decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))));
+    const list=(data.A||[]).filter(x=>x&&x["A?"]==="I"&&x.D>0&&x.C>0).slice(0,10);
+    for(const x of list){const k=Math.min(1,600/x.D);addEl("image",{asset:"",w:Math.max(40,Math.round(x.D*k)),h:Math.max(40,Math.round(x.C*k)),href:safeUrl(x.G)?x.G:""})}
+    if(list.length)toast("Canva copied the size and link, not the picture. Choose the downloaded image in the Edit panel.");
+    return list.length;
+  }catch(x){return 0}
+}
 async function pasteHtml(doc){
   const srcs=[...doc.querySelectorAll("img[src]")].map(i=>i.getAttribute("src")).filter(u=>/^(data:image\/|https:)/i.test(u)).slice(0,5);
   let got=0;for(const u of srcs){try{const b=await(await fetch(u)).blob();if(/^image\/(png|jpeg|gif|webp)$/.test(b.type)){addFile(new File([b],"Pasted image",{type:b.type}));got++}}catch(x){}}
-  if(got)return;
+  if(got||canvaBoxes(doc))return;
   doc.querySelectorAll("script,style").forEach(n=>n.remove());const t=doc.body.textContent.trim();
   if(t)return addEl("text",{text:t.slice(0,2000)});
   toast("That copy has no picture or text glimpse can read. Download it as a PNG, then add it as an image.");
