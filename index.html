@@ -287,7 +287,7 @@ function cleanEl(e){
 }
 function clean(s){
   const p=(s&&s.page)||{};
-  return{flows:Array.isArray(s&&s.flows)?s.flows.slice(0,60).map(cleanFlow):[],page:{title:str(p.title,"My page",150),bg:col(p.bg,"#1A0D16"),bg2:col(p.bg2,"#420A26"),gradient:!!p.gradient,width:num(p.width,DW,360,1920),height:p.height?num(p.height,720,300,8000):0,stretch:!!p.stretch,asset:str(p.asset,"",40),bgBlur:num(p.bgBlur,0,0,30),dim:num(p.dim,0,0,.85),pattern:["dots","grid","stripes"].includes(p.pattern)?p.pattern:"none",...(p.size?{size:{w:num(p.size.w,1080,64,4000),h:num(p.size.h,1080,64,4000)}}:{})},els:Array.isArray(s&&s.els)?s.els.slice(0,300).map(cleanEl):[]};
+  return{flows:Array.isArray(s&&s.flows)?s.flows.slice(0,60).map(cleanFlow):[],page:{icon:typeof p.icon==="string"&&/^data:image\/png;base64,[A-Za-z0-9+\/=]{1,60000}$/.test(p.icon)?p.icon:"",title:str(p.title,"My page",150),bg:col(p.bg,"#1A0D16"),bg2:col(p.bg2,"#420A26"),gradient:!!p.gradient,width:num(p.width,DW,360,1920),height:p.height?num(p.height,720,300,8000):0,stretch:!!p.stretch,asset:str(p.asset,"",40),bgBlur:num(p.bgBlur,0,0,30),dim:num(p.dim,0,0,.85),pattern:["dots","grid","stripes"].includes(p.pattern)?p.pattern:"none",...(p.size?{size:{w:num(p.size.w,1080,64,4000),h:num(p.size.h,1080,64,4000)}}:{})},els:Array.isArray(s&&s.els)?s.els.slice(0,300).map(cleanEl):[]};
 }
 const blank=()=>clean({page:{gradient:true},els:[]});
 let state=blank(), sel=null, view="desk", testing=false, snap=false, savedStr="", undoStack=[], redoStack=[], last="", draftLocked=false;
@@ -552,7 +552,7 @@ function renderCanvas(){
   scale=zoom||Math.min(1,Math.max(.25,avail/W));
   Object.assign(stage.style,{width:W+"px",height:H+"px",background:pageBg(state.page),transform:`scale(${scale})`});
   Object.assign($("#holder").style,{width:W*scale+"px",height:H*scale+"px"});
-  stage.classList.toggle("grid",snap&&!testing);document.title=state.page.title||"glimpse";
+  stage.classList.toggle("grid",snap&&!testing);document.title=state.page.title||"glimpse";{const l=document.querySelector("link[rel=icon]");l.dataset.def||=l.href;const u=state.page.icon||l.dataset.def;if(l.href!==u){l.type=state.page.icon?"image/png":"image/svg+xml";l.href=u}}
   drawSel();
 }
 function drawSel(){
@@ -720,6 +720,7 @@ function renderPanel(){
   if(!e){
     const p=state.page;
     add(h("h2",{text:"Page Settings"}),field("Page title",input(p,"title")),...sizeSettings(p),field("Background color",colors(p,"bg")),h("div",{style:"margin-top:12px"},check(p,"gradient","Fade into a second color")),p.gradient&&field("Second color",colors(p,"bg2")),
+      field("Page icon (favicon)",h("div",{class:"row"},h("button",{text:p.icon?"Change icon":"Choose icon",onclick:pickIcon}),p.icon&&h("button",{text:"Remove",onclick:()=>{p.icon="";commit();render()}}))),
       field("Background picture",h("div",{class:"row"},h("button",{text:assets[p.asset]?"Change":"Choose picture",onclick:()=>pickImage("page")}),assets[p.asset]&&h("button",{text:"Remove",onclick:()=>{p.asset="";commit();render()}}))),
       assets[p.asset]&&field("Picture blur",range(p,"bgBlur",0,30)),field("Darken background",range(p,"dim",0,.85,.05)),field("Pattern",choice(p,"pattern",[["none","None"],["dots","Dots"],["grid","Grid"],["stripes","Stripes"]])),
       !p.size&&field("Quick start",h("button",{class:"primary",style:"width:100%",text:"Use Bio Template",onclick:template})),
@@ -858,6 +859,17 @@ $("#imgFile").onchange=ev=>{
   rd.readAsDataURL(f);
 };
 addEventListener("keydown",ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="c"&&!ev.target.closest("input,textarea")&&sel)navigator.clipboard?.writeText("glimpse-items").catch(()=>{})});
+function pickIcon(){h("input",{type:"file",accept:"image/*",onchange:ev=>{const f=ev.target.files[0];if(!f)return;const im=new Image(),u=URL.createObjectURL(f);
+  im.onload=()=>{const c=h("canvas");c.width=c.height=64;const k=Math.min(64/(im.width||64),64/(im.height||64)),w=(im.width||64)*k,ht=(im.height||64)*k;c.getContext("2d").drawImage(im,(64-w)/2,(64-ht)/2,w,ht);URL.revokeObjectURL(u);state.page.icon=c.toDataURL("image/png");commit("Changed page icon");render()};
+  im.onerror=()=>toast("Couldn't read that image.");im.src=u}}).click()}
+async function pasteHtml(doc){
+  const srcs=[...doc.querySelectorAll("img[src]")].map(i=>i.getAttribute("src")).filter(u=>/^(data:image\/|https:)/i.test(u)).slice(0,5);
+  let got=0;for(const u of srcs){try{const b=await(await fetch(u)).blob();if(/^image\/(png|jpeg|gif|webp)$/.test(b.type)){addFile(new File([b],"Pasted image",{type:b.type}));got++}}catch(x){}}
+  if(got)return;
+  doc.querySelectorAll("script,style").forEach(n=>n.remove());const t=doc.body.textContent.trim();
+  if(t)return addEl("text",{text:t.slice(0,2000)});
+  toast("That copy has no picture or text glimpse can read. Download it as a PNG, then add it as an image.");
+}
 const addFile=f=>{imgTarget=null;$("#imgFile").onchange({target:{files:[f]}})};
 addEventListener("paste",ev=>{
   if(ev.target.closest?.("input,textarea,[contenteditable=true]")||!$("#landing").hidden||!$("#modal").hidden||!$("#flows").hidden||testing)return;
@@ -868,6 +880,8 @@ addEventListener("paste",ev=>{
     im.onload=()=>{const c=h("canvas");c.width=(im.width||600)*2;c.height=(im.height||600)*2;c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>addFile(new File([b],"Pasted design.png",{type:"image/png"})))};
     im.onerror=()=>toast("Couldn't read that design.");im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(text);return}
   if(/^https?:\/\/\S+$/i.test(text)){ev.preventDefault();return addEl("link",{url:text,text:"My link"})}
+  const html=d.getData("text/html");
+  if(html){ev.preventDefault();return pasteHtml(new DOMParser().parseFromString(html,"text/html"))}
   if(text){ev.preventDefault();return addEl("text",{text:text.slice(0,2000)})}
   if(clip){ev.preventDefault();paste()}
 });
@@ -1115,7 +1129,7 @@ function buildExport(){
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(p.title)}</title>
-${ICON}
+${p.icon?`<link rel="icon" type="image/png" href="${p.icon}">`:ICON}
 ${gf}${myFonts.filter(f=>!f.data&&used.has(f.name)).map(f=>`<link rel="stylesheet" href="${gUrl(f.name)}">\n`).join("")}<style>
 ${myFonts.filter(f=>f.data&&used.has(f.name)).map(faceCss).join("")}
 ${used.has("Garet Classic")?$("#garet2").textContent.trim():""}
