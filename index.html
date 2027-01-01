@@ -273,7 +273,7 @@ function cleanEl(e){
     bg:col(e.bg,"none"),color:col(e.color,"#FFFFFF"),radius:num(e.radius,16,0,200),shadow:["none","soft","chunky"].includes(e.shadow)?e.shadow:"none",opacity:num(e.opacity,1,.05,1),
     font:fontName(e.font||"")||"Garet",
     blur:num(e.blur,0,0,30),glass:num(e.glass,0,0,30),rotate:num(e.rotate,0,-180,180),border:num(e.border,0,0,16),borderColor:col(e.borderColor,"#FF74B1"),lock:!!e.lock,
-    hidden:!!e.hidden,group:str(e.group,"",12),name:str(e.name,"",40),bg2:col(e.bg2,"none"),angle:num(e.angle,135,0,360),motion:cleanMotion(e.motion)};
+    hidden:!!e.hidden,group:str(e.group,"",12),name:str(e.name,"",40),bg2:col(e.bg2,"none"),angle:num(e.angle,135,0,360),motion:cleanMotion(e.motion),href:str(e.href,"",2000)};
   if(t==="image"){o.flipX=!!e.flipX;o.flipY=!!e.flipY;o.filter=Object.values(FILTERS).includes(e.filter)?e.filter:"none"}
   if(t==="shape")o.shape=SHAPES[e.shape]?e.shape:"rect";
   if(t==="draw"){o.d=/^[ML0-9 -]{0,12000}$/.test(e.d||"")?e.d:"";o.stroke=num(e.stroke,4,1,40)}
@@ -432,6 +432,7 @@ function embedInfo(code,kind="auto",color="#FFFFFF"){
   return{src:u.href,any:true,image:/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(u.pathname)};
 }
 function shadowCss(k){return k==="soft"?"0 10px 30px rgba(0,0,0,.4)":k==="chunky"?"6px 7px 0 #420A26":"none"}
+function linked(e,html){const u=e.type!=="link"&&e.type!=="embed"&&safeUrl(e.href);return u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" style="display:contents;color:inherit;text-decoration:none">${html}</a>`:html}
 function buildNode(e,mode,mobile){
   let n;
   const s=()=>n.style;
@@ -540,6 +541,7 @@ function renderCanvas(){
     let n=nodes.get(e.id);
     if(!n){n={w:h("div",{class:"w","data-id":e.id}),sig:""};nodes.set(e.id,n);stage.append(n.w)}
     const s=sig(e);if(s!==n.sig){n.sig=s;n.w.replaceChildren(buildNode(e,"edit",mob))}
+    n.w.onclick=testing&&e.type!=="link"&&safeUrl(e.href)?()=>window.open(safeUrl(e.href),"_blank","noopener"):null;
     const r=cur[e.id];
     n.w.style.display=e.hidden?"none":"";
     Object.assign(n.w.style,{left:r.x+"px",top:r.y+"px",width:r.w+"px",height:r.h+"px",zIndex:i+1});
@@ -711,6 +713,7 @@ function renderPanel(){
     add(h("h2",{text:picks().length+" things selected"}),tools(),h("div",{class:"row",style:"margin-top:8px"},h("button",{text:"Space across",onclick:()=>spread("x")}),h("button",{text:"Space down",onclick:()=>spread("y")})),
       h("div",{class:"row",style:"margin-top:8px"},h("button",{text:"Group",onclick:groupSel}),h("button",{text:"Ungroup",onclick:ungroupSel}),h("button",{text:"Save as block",onclick:saveBlock})),
       h("div",{class:"row",style:"margin-top:8px"},h("button",{text:"Duplicate",onclick:duplicate}),h("button",{class:"danger",text:"Delete",onclick:remove})),
+      field("Link when clicked",h("input",{type:"url",placeholder:"yoursite.com",value:e.href||"",onchange:ev=>{picks().forEach(x=>x.href=ev.target.value.trim());commit();render()}})),
       h("details",{},h("summary",{text:"Animate all"}),...motionPanel(e).filter(Boolean)));
     return reopen();
   }
@@ -725,6 +728,8 @@ function renderPanel(){
     return reopen();
   }
   add(h("h2",{text:"Edit "+NAMES[e.type]}));
+  if(e.type!=="link"&&e.type!=="embed")add(field("Link when clicked",h("input",{type:"url",placeholder:"yoursite.com",value:e.href||"",onchange:ev=>{picks().forEach(x=>x.href=ev.target.value.trim());commit();render()}})));
+  
   if(e.type==="text"||e.type==="link"){
     add(field(e.type==="link"?"Button text":"Text",input(e,"text",e.type==="text"?"textarea":"input")));
     if(e.type==="link")add(field("Where it goes (URL)",input(e,"url","input",{type:"url",placeholder:"yoursite.com or you@mail.com"})),h("div",{style:"margin-top:8px"},check(e,"newTab","Open in new tab")),field("Hover effect",choice(e,"anim",[["glow","Glow"],["bounce","Bounce"],["none","None"]])));
@@ -852,6 +857,20 @@ $("#imgFile").onchange=ev=>{
   };
   rd.readAsDataURL(f);
 };
+addEventListener("keydown",ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="c"&&!ev.target.closest("input,textarea")&&sel)navigator.clipboard?.writeText("glimpse-items").catch(()=>{})});
+const addFile=f=>{imgTarget=null;$("#imgFile").onchange({target:{files:[f]}})};
+addEventListener("paste",ev=>{
+  if(ev.target.closest?.("input,textarea,[contenteditable=true]")||!$("#landing").hidden||!$("#modal").hidden||!$("#flows").hidden||testing)return;
+  const d=ev.clipboardData, file=[...d.files].find(f=>/^image\/(png|jpeg|gif|webp)$/.test(f.type)), text=d.getData("text/plain").trim();
+  if(text==="glimpse-items"&&clip){ev.preventDefault();return paste()}
+  if(file){ev.preventDefault();return addFile(file)}
+  if(/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)){ev.preventDefault();const im=new Image();
+    im.onload=()=>{const c=h("canvas");c.width=(im.width||600)*2;c.height=(im.height||600)*2;c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>addFile(new File([b],"Pasted design.png",{type:"image/png"})))};
+    im.onerror=()=>toast("Couldn't read that design.");im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(text);return}
+  if(/^https?:\/\/\S+$/i.test(text)){ev.preventDefault();return addEl("link",{url:text,text:"My link"})}
+  if(text){ev.preventDefault();return addEl("text",{text:text.slice(0,2000)})}
+  if(clip){ev.preventDefault();paste()}
+});
 document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>b.dataset.add==="image"?pickImage(null):addEl(b.dataset.add));
 
 function modal(title,text,buttons,extra){
@@ -1083,7 +1102,7 @@ function buildExport(){
     if((e.type==="text"||e.type==="link")&&e.size>44)mcss+=`#${id}>.el{font-size:44px!important}\n`;
     const mo=e.motion;let attr="";
     if(mo.fx!=="none"){css+=`#${id}${mo.trigger==="hover"?":hover":""}{animation:${animCss(mo)}}\n`;if(mo.trigger==="scroll"){attr=" data-scroll";css+=`#${id}[data-scroll]:not(.go){animation-play-state:paused}\n`}}
-    body+=`<div class="w" id="${id}"${attr}${fx.attrs[e.id]||""}>${buildNode(e,"export").outerHTML}</div>\n`;
+    body+=`<div class="w" id="${id}"${attr}${fx.attrs[e.id]||""}>${linked(e,buildNode(e,"export").outerHTML)}</div>\n`;
   });
   const esc=t=>h("i",{text:t}).innerHTML;
   const fams=["Inter","Space Grotesk","Outfit"].filter(f=>used.has(f)||(f==="Outfit"&&(used.has("Garet")||used.has("Garet Classic"))));
@@ -1173,7 +1192,6 @@ addEventListener("keydown",ev=>{
   if(/^(input|textarea|select)$/i.test(ev.target.tagName)&&!/^(checkbox|range)$/.test(ev.target.type))return;
   if(k==="escape"&&!menu.hidden){closeMenu();return}
   if(mod&&k==="c"&&sel){ev.preventDefault();copy()}
-  else if(mod&&k==="v"&&clip){ev.preventDefault();paste()}
   else if((k==="["||k==="]")&&sel)reorder(k==="]"?"up":"down");
   else if(mod&&k==="z"){ev.preventDefault();step(...(ev.shiftKey?[redoStack,undoStack]:[undoStack,redoStack]))}
   else if(mod&&k==="y"){ev.preventDefault();step(redoStack,undoStack)}
@@ -1567,7 +1585,9 @@ function renderFlows(){
             if(v.bg!=="none")el.style.backgroundColor=v.bg;el.style.opacity=v.opacity;el.style.rotate=v.rotate+"deg"})}}),
         h("button",{class:"danger",text:"Remove",onclick:()=>removeFlow(f.id)})));
   });
-  $("#flows").replaceChildren(h("h2",{text:"Animations"}),h("p",{class:"hint",text:"Each interaction moves between two states. Tap State 2 to change what it looks like. Try it in Click-to-Test."}),
+  const quick=h("div",{},h("p",{class:"hint",text:sel?picks().length+" selected. Tap an effect to apply it.":"To animate, first select one or more things on the page (Shift-click to pick several)."}),
+    sel&&h("div",{class:"row",style:"justify-content:center;flex-wrap:wrap"},...Object.entries(FX).map(([k,v])=>h("button",{text:v,style:"flex:0",onclick:()=>{picks().forEach(x=>x.motion={...x.motion,fx:k,loop:["float","pulse","wiggle"].includes(k)?"bounce":"once"});commit();closeFlows();render();play(picks())}}))));
+  $("#flows").replaceChildren(h("h2",{text:"Animations"}),quick,h("h2",{text:"Click interactions (advanced)"}),h("p",{class:"hint",text:"Each interaction moves between two states. Tap State 2 to change what it looks like. Try it in Click-to-Test."}),
     h("div",{class:"row",style:"justify-content:center;margin:12px 0"},h("button",{class:"primary",text:"Add a toggle",style:"flex:0",onclick:addToggle}),h("button",{text:"From selected items",style:"flex:0",onclick:createFlow})),...rows);
 }
 function openFlows(){endState();if(testing)setTesting(false);$("#flows").hidden=false;$("#scroll").hidden=true;$("#flowBtn").classList.add("on");$("#mEdit").classList.remove("on");renderFlows()}
