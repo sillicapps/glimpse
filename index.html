@@ -860,13 +860,17 @@ $("#imgFile").onchange=ev=>{
 };
 addEventListener("keydown",ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==="c"&&!ev.target.closest("input,textarea")&&sel)navigator.clipboard?.writeText("glimpse-items").catch(()=>{})});
 function pickIcon(){h("input",{type:"file",accept:"image/*",onchange:ev=>{const f=ev.target.files[0];if(!f)return;const im=new Image(),u=URL.createObjectURL(f);
-  im.onload=()=>{const c=h("canvas");c.width=c.height=64;const k=Math.min(64/(im.width||64),64/(im.height||64)),w=(im.width||64)*k,ht=(im.height||64)*k;c.getContext("2d").drawImage(im,(64-w)/2,(64-ht)/2,w,ht);URL.revokeObjectURL(u);state.page.icon=c.toDataURL("image/png");commit("Changed page icon");render()};
+  im.onload=()=>{const W=im.width||256,H=im.height||256,m=Math.min(1,512/Math.max(W,H)),a=h("canvas");a.width=Math.max(1,Math.round(W*m));a.height=Math.max(1,Math.round(H*m));
+  const ac=a.getContext("2d");ac.drawImage(im,0,0,a.width,a.height);const d=ac.getImageData(0,0,a.width,a.height).data;let x0=a.width,y0=a.height,x1=0,y1=0;
+  for(let y=0;y<a.height;y++)for(let x=0;x<a.width;x++)if(d[(y*a.width+x)*4+3]>16){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x+1);y1=Math.max(y1,y+1)}
+  if(x1<=x0){x0=y0=0;x1=a.width;y1=a.height}
+  const c=h("canvas");c.width=c.height=64;const cw=x1-x0,ch=y1-y0,k=64/Math.max(cw,ch);c.getContext("2d").drawImage(a,x0,y0,cw,ch,(64-cw*k)/2,(64-ch*k)/2,cw*k,ch*k);URL.revokeObjectURL(u);state.page.icon=c.toDataURL("image/png");commit("Changed page icon");render()};
   im.onerror=()=>toast("Couldn't read that image.");im.src=u}}).click()}
 function canvaBoxes(doc){
   const raw=doc.querySelector("[data-canva-clipboard]")?.getAttribute("data-canva-clipboard");if(!raw)return 0;
   try{
     const data=JSON.parse(new TextDecoder("utf-16le").decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0))));
-    const list=(data.A||[]).filter(x=>x&&x["A?"]==="I"&&x.D>0&&x.C>0).slice(0,10);
+    const list=[],walk=(x,n)=>{if(!x||typeof x!=="object"||n>8||list.length>=10)return;if(x["A?"]&&x.D>0&&x.C>0){list.push(x);return}Object.values(x).forEach(v=>walk(v,n+1))};walk(data.A,0);
     for(const x of list){const k=Math.min(1,600/x.D);addEl("image",{asset:"",w:Math.max(40,Math.round(x.D*k)),h:Math.max(40,Math.round(x.C*k)),href:safeUrl(x.G)?x.G:""})}
     if(list.length)toast("Canva copied the size and link, not the picture. Choose the downloaded image in the Edit panel.");
     return list.length;
@@ -1159,7 +1163,7 @@ ${mcss}${fx.mcss}}
 ${bgHtml}<main class="page">
 ${body}</main>
 <script>
-(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;var m=matchMedia("(max-width:700px)").matches,z=w/(m?${MW}:${pw()});p.style.zoom=${p.stretch?"z":"Math.min(1,z)"}}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
+(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;var m=matchMedia("(max-width:700px)").matches,z=w/(m?${MW}:${pw()});${p.height?`if(!m&&${H}<=${pw()})z=Math.min(z,innerHeight/${H});`:""}p.style.zoom=${p.stretch?"z":"Math.min(1,z)"}}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
 <\/script>
 </body>
 </html>
