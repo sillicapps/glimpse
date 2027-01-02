@@ -552,7 +552,7 @@ function renderCanvas(){
   scale=zoom||Math.min(1,Math.max(.25,avail/W));
   Object.assign(stage.style,{width:W+"px",height:H+"px",background:pageBg(state.page),transform:`scale(${scale})`});
   Object.assign($("#holder").style,{width:W*scale+"px",height:H*scale+"px"});
-  stage.classList.toggle("grid",snap&&!testing);document.title=state.page.title||"glimpse";{const l=document.querySelector("link[rel=icon]");l.dataset.def||=l.href;const u=state.page.icon||l.dataset.def;if(l.href!==u){l.type=state.page.icon?"image/png":"image/svg+xml";l.href=u}}
+  stage.classList.toggle("grid",snap&&!testing);document.title=(state.page.title||"My page")+" - glimpse";{const l=document.querySelector("link[rel=icon]");l.dataset.def||=l.href;const u=state.page.icon||l.dataset.def;if(l.href!==u){l.type=state.page.icon?"image/png":"image/svg+xml";l.href=u}}
   drawSel();
 }
 function drawSel(){
@@ -713,6 +713,8 @@ function renderPanel(){
     add(h("h2",{text:picks().length+" things selected"}),tools(),h("div",{class:"row",style:"margin-top:8px"},h("button",{text:"Space across",onclick:()=>spread("x")}),h("button",{text:"Space down",onclick:()=>spread("y")})),
       h("div",{class:"row",style:"margin-top:8px"},h("button",{text:"Group",onclick:groupSel}),h("button",{text:"Ungroup",onclick:ungroupSel}),h("button",{text:"Save as block",onclick:saveBlock})),
       h("div",{class:"row",style:"margin-top:8px"},h("button",{text:"Duplicate",onclick:duplicate}),h("button",{class:"danger",text:"Delete",onclick:remove})),
+      field("Space evenly",h("div",{class:"row"},h("button",{text:"Across",onclick:()=>spread("x","w")}),h("button",{text:"Down",onclick:()=>spread("y","h")}))),
+      field("Match the first one",h("div",{class:"row"},h("button",{text:"Width",onclick:()=>match("w")}),h("button",{text:"Height",onclick:()=>match("h")}))),
       field("Link when clicked",h("input",{type:"url",placeholder:"yoursite.com",value:e.href||"",onchange:ev=>{picks().forEach(x=>x.href=ev.target.value.trim());commit();render()}})),
       h("details",{},h("summary",{text:"Animate all"}),...motionPanel(e).filter(Boolean)));
     return reopen();
@@ -720,6 +722,7 @@ function renderPanel(){
   if(!e){
     const p=state.page;
     add(h("h2",{text:"Page Settings"}),field("Page title",input(p,"title")),...sizeSettings(p),field("Background color",colors(p,"bg")),h("div",{style:"margin-top:12px"},check(p,"gradient","Fade into a second color")),p.gradient&&field("Second color",colors(p,"bg2")),
+      field("Stickers",h("div",{class:"row",style:"flex-wrap:wrap"},...["✨","⭐","💖","🔥","🎵","🎮","📸","🌸"].map(t=>h("button",{text:t,style:"flex:1 0 22%","aria-label":"Add sticker "+t,onclick:()=>addEl("text",{text:t,size:72,w:110,h:100})})))),
       field("Page icon (favicon)",h("div",{class:"row"},h("button",{text:p.icon?"Change icon":"Choose icon",onclick:pickIcon}),p.icon&&h("button",{text:"Remove",onclick:()=>{p.icon="";commit();render()}}))),
       field("Background picture",h("div",{class:"row"},h("button",{text:assets[p.asset]?"Change":"Choose picture",onclick:()=>pickImage("page")}),assets[p.asset]&&h("button",{text:"Remove",onclick:()=>{p.asset="";commit();render()}}))),
       assets[p.asset]&&field("Picture blur",range(p,"bgBlur",0,30)),field("Darken background",range(p,"dim",0,.85,.05)),field("Pattern",choice(p,"pattern",[["none","None"],["dots","Dots"],["grid","Grid"],["stripes","Stripes"]])),
@@ -751,7 +754,7 @@ function renderPanel(){
   if(e.type==="draw")add(field("Line color",colors(e,"color")),field("Line thickness",range(e,"stroke",1,30)));
   add(field("Background color",colors(e,"bg",true)));
   if(e.bg!=="none")add(h("details",{},h("summary",{text:"Gradient"}),field("Second color",colors(e,"bg2",true)),field("Direction",range(e,"angle",0,360))));
-  if(e.type==="text"||e.type==="link")add(h("details",{},h("summary",{text:"Type details"}),field("Letter spacing",range(e,"spacing",-3,20,.5)),field("Line height",range(e,"leading",.8,2.5,.05)),check(e,"italic","Italic"),check(e,"underline","Underline")));
+  if(e.type==="text"||e.type==="link")add(field("Letter spacing",range(e,"spacing",-3,20,.5)),field("Line spacing",range(e,"leading",.8,2.5,.05)),check(e,"italic","Italic"),check(e,"underline","Underline"));
   add(field("Corner roundness",range(e,"radius",0,100)),field("Shadow",choice(e,"shadow",[["none","None"],["soft","Soft"],["chunky","Chunky 3D"]])),field("Opacity",range(e,"opacity",.1,1,.05)),
     field("Frosted glass",range(e,"glass",0,30)),field("Blur",range(e,"blur",0,30)),field("Tilt",range(e,"rotate",-180,180)),
     field("Outline thickness",range(e,"border",0,16)),field("Outline color",colors(e,"borderColor")),h("div",{style:"margin-top:12px"},check(e,"lock","Lock in place")),
@@ -884,6 +887,13 @@ async function pasteHtml(doc){
   if(t)return addEl("text",{text:t.slice(0,2000)});
   toast("That copy has no picture or text glimpse can read. Download it as a PNG, then add it as an image.");
 }
+function spread(a,size){const l=picks();if(l.length<3)return toast("Select at least three things.");freezeMobile();
+  const g=l.map(geo).sort((p,q)=>p[a]-q[a]),first=g[0],last=g.at(-1),gap=(last[a]+last[size]-first[a]-g.reduce((t,x)=>t+x[size],0))/(g.length-1);
+  let at=first[a];g.forEach(x=>{x[a]=Math.round(at);at+=x[size]+gap});commit("Spaced evenly");render()}
+function match(k){freezeMobile();const g=picks().map(geo);g.slice(1).forEach(x=>x[k]=g[0][k]);commit("Matched size");render()}
+addEventListener("dragover",ev=>{if([...ev.dataTransfer.types].includes("Files"))ev.preventDefault()});
+addEventListener("drop",ev=>{const l=[...ev.dataTransfer.files];if(!l.length)return;ev.preventDefault();
+  if(!$("#landing").hidden||!$("#modal").hidden||!$("#flows").hidden||testing)return;l.slice(0,10).forEach(addFile)});
 const addFile=f=>{imgTarget=null;$("#imgFile").onchange({target:{files:[f]}})};
 addEventListener("paste",ev=>{
   if(ev.target.closest?.("input,textarea,[contenteditable=true]")||!$("#landing").hidden||!$("#modal").hidden||!$("#flows").hidden||testing)return;
@@ -1163,7 +1173,7 @@ ${mcss}${fx.mcss}}
 ${bgHtml}<main class="page">
 ${body}</main>
 <script>
-(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;var m=matchMedia("(max-width:700px)").matches,z=w/(m?${MW}:${pw()});${p.height?`if(!m&&${H}<=${pw()})z=Math.min(z,innerHeight/${H});`:""}p.style.zoom=${p.stretch?"z":"Math.min(1,z)"}}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
+(function(){var p=document.querySelector(".page");function f(){var w=document.documentElement.clientWidth;var m=matchMedia("(max-width:700px)").matches,z=w/(m?${MW}:${pw()});${p.height?`if(!m&&${H}<=${pw()})z=Math.min(z,innerHeight/${H});`:""}${p.height?`p.style.height=m?"":Math.max(${H},innerHeight/(${p.stretch?"z":"Math.min(1,z)"}))+"px";`:""}p.style.zoom=${p.stretch?"z":"Math.min(1,z)"}}addEventListener("resize",f);f();var q=document.querySelectorAll("[data-scroll]");if(window.IntersectionObserver){var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){x.target.classList.add("go");o.unobserve(x.target)}})});q.forEach(function(n){o.observe(n)})}else q.forEach(function(n){n.classList.add("go")});var all=[].slice.call(document.querySelectorAll("[data-flow]"));function set(f,v){all.forEach(function(n){if(n.dataset.flow===f)n.classList.toggle("on",v)})}all.forEach(function(n){var f=n.dataset.flow,t=n.dataset.on;if(t==="tap")n.addEventListener("click",function(){set(f,!n.classList.contains("on"))});else if(t==="hover"){n.addEventListener("pointerenter",function(){set(f,true)});n.addEventListener("pointerleave",function(){set(f,false)})}else setTimeout(function(){set(f,true)},n.dataset.wait*1000)})})();
 <\/script>
 </body>
 </html>
