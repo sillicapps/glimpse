@@ -145,6 +145,7 @@ header img{cursor:pointer}
 @media(max-width:900px){#app{grid-template-columns:170px minmax(0,1fr) 230px}}
 </style>
 <style id="elcss">
+.lk{position:absolute;inset:0}
 @keyframes gm-fade{from{opacity:0}}
 @keyframes gm-up{from{opacity:0;transform:translateY(60px)}}
 @keyframes gm-down{from{opacity:0;transform:translateY(-60px)}}
@@ -250,6 +251,16 @@ const gUrl=n=>"https://fonts.googleapis.com/css2?family="+n.replace(/ /g,"+")+"&
 const faceCss=f=>`@font-face{font-family:'${f.name}';src:url(${f.data});font-display:swap}`;
 function useFont(f){FONTS[f.name]=`'${f.name}',sans-serif`;const n=document.createElement(f.data?"style":"link");if(f.data)n.textContent=faceCss(f);else{n.rel="stylesheet";n.href=gUrl(f.name)}document.head.append(n)}
 myFonts.forEach(useFont);
+const usedFonts=()=>myFonts.filter(f=>state.els.some(e=>e.font===f.name));
+function takeFonts(list){
+  let added=false;
+  for(const f of Array.isArray(list)?list:[]){
+    if(!f||!f.name||fontName(f.name)!==f.name||FONTS[f.name])continue;
+    if(f.data!=null&&!(typeof f.data==="string"&&f.data.length<2200000&&/^data:[\w\/+.-]*;base64,[A-Za-z0-9+\/=]+$/.test(f.data)))continue;
+    const font=f.data?{name:f.name,data:f.data}:{name:f.name};myFonts.push(font);useFont(font);added=true;
+  }
+  if(added)try{localStorage.setItem("glimpse_fonts",JSON.stringify(myFonts))}catch(e){}
+}
 const SWATCHES=[["Bubblegum Pink","#FF74B1"],["Deep Plum","#420A26"],["Bright Yellow","#FFE14D"],["Pure White","#FFFFFF"],["Dark Card","#21151E"]];
 const NAMES={text:"Text",card:"Card",image:"Image",link:"Link Button",embed:"Embed",shape:"Shape",draw:"Drawing"};
 const SHAPES={rect:["Box",""],circle:["Circle","ellipse(50% 50%)"],triangle:["Triangle","polygon(50% 0,100% 100%,0 100%)"],diamond:["Diamond","polygon(50% 0,100% 50%,50% 100%,0 50%)"],star:["Star","polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)"],hexagon:["Hexagon","polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)"],arrow:["Arrow","polygon(0 30%,60% 30%,60% 0,100% 50%,60% 100%,60% 70%,0 70%)"]};
@@ -317,7 +328,7 @@ let full=false;
 function put(k,v){const ok=ls("set",k,v);if(!ok&&!full){full=true;toast("Browser storage is full or blocked. Use Backup to keep a file copy.",6000)}if(ok)full=false;return ok}
 const refs=s=>[s.page,...s.els];
 function usedAssets(){const o={};for(const e of refs(state))if(e.asset&&assets[e.asset])o[e.asset]=assets[e.asset];return o}
-function takeAssets(d){const remap={};for(const[k,v]of Object.entries(d.assets||{}))if(assetOk(v)){const n=uid();remap[k]=n;assets[n]=v}
+function takeAssets(d){takeFonts(d.fonts);const remap={};for(const[k,v]of Object.entries(d.assets||{}))if(assetOk(v)){const n=uid();remap[k]=n;assets[n]=v}
   for(const e of[d.page,...(d.els||[])])if(e&&e.asset)e.asset=remap[e.asset]||""}
 function storeAssets(s){let ok=true;for(const e of refs(s))if(e.asset&&assets[e.asset]&&ls("get",K.asset+e.asset)==null)ok=put(K.asset+e.asset,assets[e.asset])&&ok;return ok}
 function loadAssets(s){for(const e of refs(s))if(e.asset&&!assets[e.asset]){const d=ls("get",K.asset+e.asset);if(assetOk(d))assets[e.asset]=d}}
@@ -432,6 +443,7 @@ function embedInfo(code,kind="auto",color="#FFFFFF"){
   return{src:u.href,any:true,image:/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(u.pathname)};
 }
 function shadowCss(k){return k==="soft"?"0 10px 30px rgba(0,0,0,.4)":k==="chunky"?"6px 7px 0 #420A26":"none"}
+function esc(t){return String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function loaderHtml(p){
   if(!p.loader||p.loader==="none")return "";
   const c=p.loaderColor, t=esc(p.loaderText||(p.loader==="bounce"?p.title:""));
@@ -458,7 +470,7 @@ function previewLoader(){
   const box=h("div",{});box.innerHTML=loaderHtml(state.page);document.body.append(box);
   setTimeout(()=>box.querySelector("#gl")?.classList.add("out"),1600);setTimeout(()=>box.remove(),3200);
 }
-function linked(e,html){const u=e.type!=="link"&&e.type!=="embed"&&safeUrl(e.href);return u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" style="display:contents;color:inherit;text-decoration:none">${html}</a>`:html}
+function linked(e,html){const u=e.type!=="link"&&e.type!=="embed"&&safeUrl(e.href);return u?`${html}<a class="lk" href="${esc(u)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(e.name||e.alt||(e.type==="text"&&e.text)||"Link")}"></a>`:html}
 function buildNode(e,mode,mobile){
   let n;
   const s=()=>n.style;
@@ -774,7 +786,7 @@ function renderPanel(){
       field("Text color",colors(e,"color")));
   }
   if(e.type==="image"){
-    const dim=(k,label)=>field(label,h("input",{type:"number",min:1,value:Math.round(geo(e)[k]),onchange:ev=>{freezeMobile();geo(e)[k]=num(ev.target.value,geo(e)[k],1,k==="w"?2000:4000);commit();render()}}));
+    const dim=(k,label)=>field(label,h("input",{type:"number",min:1,value:Math.round((view==="mob"?e.m||cur[e.id]||e:e)[k]),onchange:ev=>{freezeMobile();geo(e)[k]=num(ev.target.value,geo(e)[k],1,k==="w"?2000:4000);commit();render()}}));
     const flip=(k,label)=>h("button",{text:label,class:e[k]?"on":"",onclick:()=>{e[k]=!e[k];commit();render()}});
     add(dim("w","Width (px)"),dim("h","Height (px)"),field("Flip",h("div",{class:"row"},flip("flipX","Sideways"),flip("flipY","Upside down"))),field("Filter",select_(Object.assign(e,{filter:e.filter||"none"}),"filter",Object.entries(FILTERS).map(([n,v])=>[v,n]))));
   }
@@ -820,13 +832,19 @@ function duplicate(){
 }
 function remove(){const p=picks().filter(e=>!e.lock);if(!p.length){if(sel)toast("Unlock it first.");return}snapshot("Before deleting");state.els=state.els.filter(x=>!p.includes(x));sel=null;multi=new Set();commit();render()}
 let clip=null, styleClip=null;
-const copy=()=>{const e=find(sel);if(e){clip=JSON.parse(JSON.stringify(e));toast("Copied")}};
+const copy=()=>{const l=picks();if(l.length){clip=JSON.parse(JSON.stringify(l));toast("Copied")}};
 function paste(at){
-  if(!clip)return;const c=cleanEl({...JSON.parse(JSON.stringify(clip)),id:uid(),lock:false});loadAssets({page:{},els:[c]});
+  if(!clip)return;
+  const g=uid(), x0=Math.min(...clip.map(e=>e.x)), y0=Math.min(...clip.map(e=>e.y));
   freezeMobile();
-  if(view==="mob"){c.m={...(c.m||{x:16,y:c.y,w:Math.min(c.w,MW-32),h:c.h})};Object.assign(c.m,at||{x:c.m.x+12,y:c.m.y+16})}
-  else{delete c.m;Object.assign(c,at||{x:c.x+20,y:c.y+20})}
-  state.els.push(c);sel=c.id;commit("Pasted "+NAMES[c.type]);render();
+  const made=clip.map(src=>{
+    const c=cleanEl({...JSON.parse(JSON.stringify(src)),id:uid(),lock:false}), dx=src.x-x0, dy=src.y-y0;
+    if(c.group)c.group=g;
+    if(view==="mob"){c.m={...(c.m||{x:16,y:c.y,w:Math.min(c.w,MW-32),h:c.h})};Object.assign(c.m,at?{x:at.x+dx,y:at.y+dy}:{x:c.m.x+12,y:c.m.y+16})}
+    else{delete c.m;Object.assign(c,at?{x:at.x+dx,y:at.y+dy}:{x:c.x+20,y:c.y+20})}
+    return c;
+  });
+  loadAssets({page:{},els:made});state.els.push(...made);multi=new Set(made.map(c=>c.id));sel=made.at(-1).id;commit("Pasted");render();
 }
 const STYLE=["bg2","angle","spacing","leading","italic","underline","stroke","motion","bg","color","radius","shadow","opacity","font","glass","blur","border","borderColor","weight","size"];
 function pasteStyle(){const e=find(sel);if(!e||!styleClip)return;for(const k of STYLE)if(k in e&&k in styleClip)e[k]=styleClip[k];commit();render()}
@@ -911,7 +929,14 @@ function canvaBoxes(doc){
     return list.length;
   }catch(x){return 0}
 }
+function pasteEmbed(code){
+  if(state.page.size)return false;
+  const f=new DOMParser().parseFromString(code,"text/html").querySelector("iframe");
+  const w=f&&parseInt(f.getAttribute("width"),10), ht=f&&parseInt(f.getAttribute("height"),10);
+  addEl("embed",{code,kind:"html",w:Math.min(w>=80?w:420,pw()-32),h:Math.min(ht>=40?ht:152,720)});return true;
+}
 async function pasteHtml(doc){
+  const frame=doc.querySelector("iframe[src]");if(frame&&pasteEmbed(frame.outerHTML))return;
   const srcs=[...doc.querySelectorAll("img[src]")].map(i=>i.getAttribute("src")).filter(u=>/^(data:image\/|https:)/i.test(u)).slice(0,5);
   let got=0;for(const u of srcs){try{const b=await(await fetch(u)).blob();if(/^image\/(png|jpeg|gif|webp)$/.test(b.type)){addFile(new File([b],"Pasted image",{type:b.type}));got++}}catch(x){}}
   if(got||canvaBoxes(doc))return;
@@ -931,6 +956,7 @@ addEventListener("paste",ev=>{
   if(ev.target.closest?.("input,textarea,[contenteditable=true]")||!$("#landing").hidden||!$("#modal").hidden||!$("#flows").hidden||testing)return;
   const d=ev.clipboardData, file=[...d.files].find(f=>/^image\/(png|jpeg|gif|webp)$/.test(f.type)), text=d.getData("text/plain").trim();
   if(text==="glimpse-items"&&clip){ev.preventDefault();return paste()}
+  if(/^<(!doctype|html|iframe|div|section|h[1-6]|p|ul|ol|a|img|video|audio|style|table|blockquote)\b/i.test(text)&&pasteEmbed(text))return ev.preventDefault();
   if(file){ev.preventDefault();return addFile(file)}
   if(/^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)){ev.preventDefault();const im=new Image();
     im.onload=()=>{const c=h("canvas");c.width=(im.width||600)*2;c.height=(im.height||600)*2;c.getContext("2d").drawImage(im,0,0,c.width,c.height);c.toBlob(b=>addFile(new File([b],"Pasted design.png",{type:"image/png"})))};
@@ -1060,7 +1086,7 @@ async function cloudSave(force){
   if(!session||saving||!did)return;saving=true;
   const id=did;
   try{
-    const data={...JSON.parse(ser()),assets:usedAssets()}, title=state.page.title;
+    const data={...JSON.parse(ser()),assets:usedAssets(),fonts:usedFonts()}, title=state.page.title;
     const{box,version}=await readCloud(), old=box.designs[id];
     if(old&&!force&&old.rev!==revs()[id])return toast("Saved on this device only: the cloud has a newer copy of this design. Open your account to load or replace it.",6000);
     const rev=(old?old.rev:0)+1;
@@ -1229,7 +1255,7 @@ let tToast;
 function toast(t,ms=2800){const n=$("#toast");n.textContent=t;n.hidden=false;clearTimeout(tToast);tToast=setTimeout(()=>n.hidden=true,ms)}
 function save(){if(!did)return;const ok=saveProject();snapshot("Saved",true);if(ok)toast("Project saved");if(session&&API)cloudSave()}
 $("#save").onclick=save;
-$("#jsonBtn").onclick=()=>{endState();const used=usedAssets();download("glimpse-project.json",JSON.stringify({glimpse:1,...state,assets:used}),"application/json")};
+$("#jsonBtn").onclick=()=>{endState();const used=usedAssets();download("glimpse-project.json",JSON.stringify({glimpse:1,...state,assets:used,fonts:usedFonts()}),"application/json")};
 $("#openBtn").onclick=()=>{$("#jsonFile").value="";$("#jsonFile").click()};
 $("#jsonFile").onchange=async ev=>{
   const f=ev.target.files[0];if(!f)return;
